@@ -1258,7 +1258,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ user_data: safeUserData })
                 });
-                if (!response.ok) throw new Error('Unable to save profile data');
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Unable to save profile data');
+                }
                 return true;
             } catch (e) {
                 console.warn('Save profile data error:', e);

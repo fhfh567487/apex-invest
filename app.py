@@ -48,7 +48,9 @@ if not TELEGRAM_WEBHOOK_SECRET and USER_BOT_TOKEN:
     TELEGRAM_WEBHOOK_SECRET = hashlib.sha256(USER_BOT_TOKEN.encode("utf-8")).hexdigest()[:32]
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
 app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
-MAX_USER_DATA_BYTES = 64 * 1024
+# KYC images are stored in the demo JSON document as Base64. The payload limit
+# must be larger than the 4 MB decoded image limit after Base64 expansion.
+MAX_USER_DATA_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 # Demo-only KYC mode selected for this project. This confirms that the form
 # was submitted; it does not verify identity or document authenticity.
