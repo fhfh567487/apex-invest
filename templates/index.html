@@ -501,7 +501,7 @@
                 <div id="kycStatusBox" style="margin: 20px 0; font-size: 14px; font-weight: 600;"></div>
 
                 <div style="display: flex; gap: 15px; margin-top: 25px;">
-                    <button class="dash-action-btn deposit" id="submitKycBtn" onclick="submitKycData()">Submit for Review</button>
+                    <button class="dash-action-btn deposit" id="submitKycBtn" onclick="submitKycData()">Confirm KYC (Demo)</button>
                     <button class="dash-action-btn withdraw" onclick="hideKycView()">Back to Dashboard</button>
                 </div>
             </div>
@@ -1259,8 +1259,10 @@
                     body: JSON.stringify({ user_data: safeUserData })
                 });
                 if (!response.ok) throw new Error('Unable to save profile data');
+                return true;
             } catch (e) {
                 console.warn('Save profile data error:', e);
+                return false;
             }
         }
 
@@ -1385,7 +1387,7 @@
             let randomDelay = Math.floor(Math.random() * (180000 - 60000 + 1)) + 60000;
             let approveTime = Date.now() + randomDelay;
 
-            let saveSubmission = (fileData) => {
+            let saveSubmission = async (fileData) => {
                 userData.kyc = {
                     status: 'pending',
                     docType: docType,
@@ -1393,10 +1395,21 @@
                     fileData: fileData || userData.kyc.fileData || '',
                     approveAt: approveTime
                 };
-                localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-                saveToNeon(email, userData);
-                loadUserData(email);
-                showCustomAlert('Documents submitted! Verification will take from 1 to 3 minutes.', 'Processing');
+                const saved = await saveToNeon(email, userData);
+                if (!saved) {
+                    showCustomAlert('Не удалось сохранить KYC в базе. Документ не подтверждён.', 'Ошибка сохранения');
+                    return;
+                }
+                // The server returns the canonical status (verified in demo mode).
+                const savedData = await loadFromNeon(email);
+                if (savedData) {
+                    userData = savedData;
+                    localStorage.setItem('user_data_' + email, JSON.stringify(savedData));
+                }
+                loadUserData(email, userData);
+                showCustomAlert(userData.kyc.status === 'verified'
+                    ? 'KYC подтверждён в демо-режиме. Это не проверка подлинности документа.'
+                    : 'Документы отправлены на проверку.', 'KYC');
                 hideKycView();
             };
 

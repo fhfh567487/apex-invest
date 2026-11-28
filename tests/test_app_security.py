@@ -97,3 +97,30 @@ def test_admin_session_can_access_chat_sessions_without_database_call(client, mo
 
     assert response.status_code == 200
     assert response.get_json()["status"] == "success"
+
+
+def test_demo_kyc_submission_is_auto_verified_and_persisted(client, monkeypatch):
+    saved_fields = {}
+
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = "user@example.com"
+
+    monkeypatch.setattr("app.db.update_user_data_fields", lambda email, fields: saved_fields.update(fields) or (email,))
+    monkeypatch.setattr("app.db.fetch_user_data_from_neon", lambda email: saved_fields)
+    response = client.post(
+        "/api/user/data",
+        json={
+            "user_data": {
+                "kyc": {
+                    "status": "pending",
+                    "docType": "National Passport",
+                    "docNumber": "AB1234567",
+                    "fileData": "",
+                }
+            }
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["user_data"]["kyc"]["status"] == "verified"
+    assert response.get_json()["user_data"]["kyc"]["demoAutoApproved"] is True

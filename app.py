@@ -50,6 +50,9 @@ ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
 app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
 MAX_USER_DATA_BYTES = 64 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
+# Demo-only KYC mode selected for this project. This confirms that the form
+# was submitted; it does not verify identity or document authenticity.
+KYC_AUTO_APPROVE = os.getenv("KYC_AUTO_APPROVE", "true").strip().lower() in {"1", "true", "yes", "on"}
 PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
 ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "kyc"}
 
@@ -350,10 +353,14 @@ def save_user_data():
             return jsonify({"success": False, "message": "Invalid KYC fields."}), 400
         if kyc.get("fileData") and not valid_image_data_url(kyc.get("fileData")):
             return jsonify({"success": False, "message": "Invalid KYC document image."}), 400
+        if KYC_AUTO_APPROVE:
+            # Explicitly mark this as demo auto-approval after validation.
+            user_data["kyc"] = {**kyc, "status": "verified", "demoAutoApproved": True}
     saved = db.update_user_data_fields(email, user_data)
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
-    return jsonify({"success": True})
+    saved_data = db.fetch_user_data_from_neon(email)
+    return jsonify({"success": True, "user_data": saved_data})
 
 
 @app.get("/api/admin/user-data")
