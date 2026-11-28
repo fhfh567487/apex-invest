@@ -99,6 +99,48 @@ def test_admin_session_can_access_chat_sessions_without_database_call(client, mo
     assert response.get_json()["status"] == "success"
 
 
+def test_public_feed_shows_real_name_without_full_email(client, monkeypatch):
+    monkeypatch.setattr(
+        "app.db.get_recent_transactions",
+        lambda limit=8: [{
+            "name": "Иван П.",
+            "type": "DEPOSIT",
+            "amount": 250.0,
+            "method": "USDT TRC20",
+            "status": "Completed",
+            "date": "01.02.2026",
+        }],
+    )
+
+    response = client.get("/api/public/recent-transactions")
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["success"] is True
+    assert payload["transactions"][0]["name"] == "Иван П."
+    assert "user@example.com" not in response.get_data(as_text=True)
+
+
+def test_public_feed_handles_database_failure(client, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr("app.db.get_recent_transactions", boom)
+
+    response = client.get("/api/public/recent-transactions")
+
+    assert response.status_code == 503
+    assert response.get_json()["transactions"] == []
+
+
+def test_display_name_uses_profile_name_and_masks_email():
+    from database import display_name_for
+
+    assert display_name_for({"firstName": "Иван", "lastName": "Петров"}, "x@y.com") == "Иван П."
+    assert display_name_for({"firstName": "Иван"}, "x@y.com") == "Иван"
+    assert display_name_for({}, "investor99@example.com") == "in***99"
+
+
 def test_demo_kyc_submission_is_auto_verified_and_persisted(client, monkeypatch):
     saved_fields = {}
 

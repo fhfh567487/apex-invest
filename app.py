@@ -369,6 +369,17 @@ def save_user_data():
     return jsonify({"success": True, "user_data": saved_data})
 
 
+@app.get("/api/public/recent-transactions")
+def public_recent_transactions():
+    """Public feed: real operations only, with a shortened display name."""
+    try:
+        items = db.get_recent_transactions(limit=8)
+    except Exception:
+        app.logger.exception("Unable to load recent transactions")
+        return jsonify({"success": False, "transactions": [], "message": "Feed temporarily unavailable"}), 503
+    return jsonify({"success": True, "transactions": items})
+
+
 @app.get("/api/admin/user-data")
 def admin_user_data():
     _, error = require_admin()

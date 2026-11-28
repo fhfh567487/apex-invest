@@ -1,6 +1,7 @@
 import json
 import os
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -217,6 +218,77 @@ def fetch_user_data_from_neon(email):
     with get_connection() as connection:
         row = connection.execute("SELECT user_data FROM tradepiramid WHERE username = %s LIMIT 1", (email.strip().lower(),)).fetchone()
         return _json_value(row[0]) if row else None
+
+
+def display_name_for(user_data, email):
+    """Public display name: real first name, last name reduced to an initial."""
+    data = user_data if isinstance(user_data, dict) else {}
+    first = str(data.get("firstName") or "").strip()
+    last = str(data.get("lastName") or "").strip()
+    if first and last:
+        return f"{first[:32]} {last[0].upper()}."
+    if first:
+        return first[:32]
+    local = str(email or "").split("@")[0].strip()
+    if len(local) > 4:
+        return f"{local[:2]}***{local[-2:]}"
+    return local or "User"
+
+
+def _transaction_sort_key(value):
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value or "").strip()
+    for fmt in ("%d.%m.%Y", "%m/%d/%Y", "%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(text, fmt).timestamp()
+        except ValueError:
+            continue
+    return 0.0
+
+
+def get_recent_transactions(limit=8):
+    """Newest real deposit/withdrawal entries across all users."""
+    limit = max(1, min(int(limit or 8), 50))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT username, user_data FROM tradepiramid
+               WHERE jsonb_typeof(user_data -> 'transactions') = 'array'"""
+        ).fetchall()
+
+    items = []
+    for username, user_data in rows:
+        data = _json_value(user_data)
+        transactions = data.get("transactions")
+        if not isinstance(transactions, list):
+            continue
+        name = display_name_for(data, username)
+        for position, tx in enumerate(transactions):
+            if not isinstance(tx, dict):
+                continue
+            tx_type = str(tx.get("type") or "").upper()
+            if tx_type not in {"DEPOSIT", "WITHDRAWAL", "PAYOUT"}:
+                continue
+            try:
+                amount = float(tx.get("amount") or 0)
+            except (TypeError, ValueError):
+                continue
+            if amount <= 0:
+                continue
+            items.append({
+                "name": name,
+                "type": tx_type,
+                "amount": round(amount, 2),
+                "method": str(tx.get("method") or "")[:64],
+                "status": str(tx.get("status") or "")[:32],
+                "date": str(tx.get("date") or "")[:32],
+                "_sort": (_transaction_sort_key(tx.get("createdAt") or tx.get("date")), position),
+            })
+
+    items.sort(key=lambda item: item["_sort"], reverse=True)
+    for item in items:
+        item.pop("_sort", None)
+    return items[:limit]
 
 
 def update_user_data(email, user_data):

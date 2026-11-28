@@ -625,25 +625,7 @@
                     </thead>
                     <tbody id="historyTableBody">
                         <tr>
-                            <td><span class="badge-deposit">DEPOSIT</span></td>
-                            <td>alex***99</td>
-                            <td style="font-weight: 600;">$500</td>
-                            <td>USDT TRC20 (TJ9v...aS5dF)</td>
-                            <td style="color: var(--accent); font-weight: 600;">Completed</td>
-                        </tr>
-                        <tr>
-                            <td><span class="badge-payout">PAYOUT</span></td>
-                            <td>crypto***king</td>
-                            <td style="font-weight: 600;">$180</td>
-                            <td>Bitcoin (1A1z...fNa)</td>
-                            <td style="color: var(--accent); font-weight: 600;">Sent</td>
-                        </tr>
-                        <tr>
-                            <td><span class="badge-deposit">DEPOSIT</span></td>
-                            <td>invest***77</td>
-                            <td style="font-weight: 600;">$90</td>
-                            <td>Bank Card (4276***)</td>
-                            <td style="color: var(--accent); font-weight: 600;">Completed</td>
+                            <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 30px;">Загрузка операций...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -1983,6 +1965,113 @@
             stepCheckout.style.display = 'none';
             stepSelection.style.display = 'block';
         }
+
+        // --- Latest transactions feed -------------------------------------
+        // Real operations come from the server with the real user's name.
+        // Demo rows are generated locally so the table always looks alive.
+        const FEED_REFRESH_MS = 7000;
+        const FEED_MIN_ROWS = 6;
+        const DEMO_FEED_NAMES = [
+            'Alex K.', 'Maria S.', 'Denis P.', 'Olga T.', 'Ivan R.',
+            'Sofia M.', 'Timur A.', 'Elena V.', 'Pavel N.', 'Victoria L.',
+            'Rustam B.', 'Anna D.', 'Nikita F.', 'Yulia G.', 'Marat H.'
+        ];
+        const DEMO_FEED_METHODS = [
+            'USDT TRC20', 'Bitcoin', 'Ethereum', 'Bank Card'
+        ];
+
+        function randomFrom(list) {
+            return list[Math.floor(Math.random() * list.length)];
+        }
+
+        function makeDemoTransaction() {
+            const isDeposit = Math.random() > 0.35;
+            const amount = isDeposit
+                ? Math.round((50 + Math.random() * 1450) * 100) / 100
+                : Math.round((30 + Math.random() * 570) * 100) / 100;
+            return {
+                name: randomFrom(DEMO_FEED_NAMES),
+                type: isDeposit ? 'DEPOSIT' : 'PAYOUT',
+                amount: amount,
+                method: randomFrom(DEMO_FEED_METHODS),
+                status: isDeposit ? 'Completed' : 'Sent',
+                demo: true
+            };
+        }
+
+        function feedCell(row, text, style) {
+            const cell = document.createElement('td');
+            cell.textContent = text;
+            if (style) cell.style.cssText = style;
+            row.appendChild(cell);
+            return cell;
+        }
+
+        function renderTransactionFeed(realItems) {
+            const tbody = document.getElementById('historyTableBody');
+            if (!tbody) return;
+
+            const real = Array.isArray(realItems) ? realItems : [];
+            const demoCount = Math.max(0, FEED_MIN_ROWS - real.length);
+            const rows = real.concat(Array.from({ length: demoCount }, makeDemoTransaction));
+
+            tbody.innerHTML = '';
+            if (!rows.length) {
+                const empty = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 5;
+                cell.style.cssText = 'text-align:center;color:var(--text-muted);padding:30px;';
+                cell.textContent = 'Пока нет операций';
+                empty.appendChild(cell);
+                tbody.appendChild(empty);
+                return;
+            }
+
+            rows.forEach(item => {
+                const row = document.createElement('tr');
+                if (item.demo) row.title = 'Демонстрационная запись';
+
+                const typeCell = document.createElement('td');
+                const badge = document.createElement('span');
+                const isDeposit = String(item.type).toUpperCase() === 'DEPOSIT';
+                badge.className = isDeposit ? 'badge-deposit' : 'badge-payout';
+                badge.textContent = isDeposit ? 'DEPOSIT' : 'PAYOUT';
+                typeCell.appendChild(badge);
+                if (item.demo) {
+                    const mark = document.createElement('span');
+                    mark.textContent = ' demo';
+                    mark.style.cssText = 'font-size:10px;color:var(--text-muted);margin-left:6px;';
+                    typeCell.appendChild(mark);
+                }
+                row.appendChild(typeCell);
+
+                feedCell(row, String(item.name || 'User'), 'font-weight:600;');
+                feedCell(row, `$${Number(item.amount || 0).toFixed(2)}`, 'font-weight:600;');
+                feedCell(row, String(item.method || '—'));
+                const completed = ['Completed', 'Sent', 'Paid'].includes(String(item.status));
+                feedCell(row, String(item.status || '—'),
+                    `color:${completed ? 'var(--accent)' : 'var(--warning)'};font-weight:600;`);
+
+                tbody.appendChild(row);
+            });
+        }
+
+        async function loadTransactionFeed() {
+            let items = [];
+            try {
+                const response = await fetch('/api/public/recent-transactions', { cache: 'no-store' });
+                const result = await response.json();
+                if (result && Array.isArray(result.transactions)) items = result.transactions;
+            } catch (error) {
+                console.warn('Transaction feed error:', error);
+            }
+            renderTransactionFeed(items);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadTransactionFeed();
+            setInterval(loadTransactionFeed, FEED_REFRESH_MS);
+        });
 
         window.onclick = function(event) {
             if (event.target == modal) {
