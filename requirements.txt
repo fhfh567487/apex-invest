@@ -1,0 +1,8 @@
+flask
+flask-cors
+requests
+gunicorn
+pyTelegramBotAPI
+python-dotenv
+resend
+supabase
