@@ -5,3 +5,20 @@ __pycache__/
 .venv
 venv/
 ENV/
+
+# Local databases and database exports
+database.db
+*.sqlite
+*.sqlite3
+*.db
+
+# Test and coverage artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage.json
+.tox/
+.nox/
+pytestdebug.log

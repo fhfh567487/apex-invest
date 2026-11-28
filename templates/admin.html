@@ -64,13 +64,19 @@
               chats.forEach(chat => {
                   const div = document.createElement('div');
                   div.className = `chat-item ${chat.has_new ? 'has-new' : 'no-new'}`;
-                  div.innerHTML = `
-                      <div class="user-info">
-                          <div class="user-email">${chat.session_id}</div>
-                          <div class="last-msg">${chat.last_msg}</div>
-                      </div>
-                      <div class="notification-dot"></div>`;
-                  div.onclick = () => selectChat(chat.session_//id);
+                  const info = document.createElement('div');
+                  info.className = 'user-info';
+                  const email = document.createElement('div');
+                  email.className = 'user-email';
+                  email.textContent = String(chat.session_id || '');
+                  const lastMessage = document.createElement('div');
+                  lastMessage.className = 'last-msg';
+                  lastMessage.textContent = String(chat.last_msg || '');
+                  info.append(email, lastMessage);
+                  const dot = document.createElement('div');
+                  dot.className = 'notification-dot';
+                  div.append(info, dot);
+                  div.onclick = () => selectChat(chat.session_id);
                   list.appendChild(div);
               });
           } catch (e) { console.error("Ошибка загрузки списка чатов:", e); }

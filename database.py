@@ -172,4 +172,29 @@ def update_user_data(email, user_data):
         return row
 
 
+def update_user_data_fields(email, fields):
+    """Merge only server-approved profile/KYC fields into the existing JSON document."""
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE tradepiramid
+               SET user_data = COALESCE(user_data, '{}'::jsonb) || %s::jsonb
+               WHERE username = %s RETURNING username""",
+            (json.dumps(fields), email.strip().lower()),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def set_kyc_status(email, status):
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE tradepiramid
+               SET user_data = jsonb_set(COALESCE(user_data, '{}'::jsonb), '{kyc,status}', to_jsonb(%s::text), true)
+               WHERE username = %s RETURNING username""",
+            (status, email.strip().lower()),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
 fetch_user_data_from_supabase = fetch_user_data_from_neon

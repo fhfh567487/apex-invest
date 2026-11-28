@@ -1,6 +1,9 @@
 import base64
+import binascii
+import json
 import os
 import re
+import secrets
 
 import requests
 from flask import Flask, jsonify, render_template, request, session
@@ -9,7 +12,20 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import database as db
 
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "change-this-secret-in-production")
+_secret_key = os.getenv("FLASK_SECRET_KEY", "").strip()
+_is_production = os.getenv("APP_ENV", os.getenv("FLASK_ENV", "")).strip().lower() == "production"
+if not _secret_key and _is_production:
+    raise RuntimeError("FLASK_SECRET_KEY must be set to a strong secret before starting in production.")
+if not _secret_key:
+    # Development sessions are deliberately ephemeral; never use a predictable default.
+    _secret_key = secrets.token_urlsafe(32)
+    app.logger.warning("FLASK_SECRET_KEY is not set; using an ephemeral development key.")
+app.secret_key = _secret_key
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=_is_production,
+)
 try:
     db.init_db()
 except Exception as exc:
@@ -18,6 +34,10 @@ except Exception as exc:
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
+MAX_USER_DATA_BYTES = 64 * 1024
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
+PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
+ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "kyc"}
 
 chat_messages_memory = {}
 chat_states = {}
@@ -61,6 +81,47 @@ def clean_email(value):
     return email
 
 
+def current_email():
+    return clean_email(session.get("email"))
+
+
+def require_login():
+    email = current_email()
+    if not email:
+        return None, (jsonify({"success": False, "message": "Authentication required"}), 401)
+    return email, None
+
+
+def require_admin():
+    email, error = require_login()
+    if error:
+        return None, error
+    if email != ADMIN_EMAIL:
+        return None, (jsonify({"success": False, "message": "Admin access required"}), 403)
+    return email, None
+
+
+def valid_image_data_url(value):
+    if not value:
+        return True
+    if not isinstance(value, str) or len(value) > MAX_IMAGE_BYTES * 2:
+        return False
+    match = re.fullmatch(r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\\s]+)", value)
+    if not match:
+        return False
+    try:
+        return len(base64.b64decode(match.group(2), validate=True)) <= MAX_IMAGE_BYTES
+    except (ValueError, binascii.Error):
+        return False
+
+
+def chat_access_allowed(session_id):
+    email = current_email()
+    if email == ADMIN_EMAIL:
+        return True
+    return bool(email and session_id == email) or bool(session.get("chat_token") and session_id == session.get("chat_token"))
+
+
 def initial_user_data():
     return {
         "balance": 0,
@@ -97,7 +158,10 @@ def register():
     created = db.create_user(email, generate_password_hash(password), initial_user_data())
     if created is None:
         return jsonify({"success": False, "message": "Не удалось создать аккаунт."}), 502
-    return jsonify({"success": True, "email": email}), 201
+    session.clear()
+    session["email"] = email
+    session["chat_token"] = secrets.token_urlsafe(32)
+    return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL}), 201
 
 
 @app.post("/api/auth/login")
@@ -126,8 +190,34 @@ def login():
 
     if not valid:
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
+    session.clear()
     session["email"] = email
+    session["chat_token"] = secrets.token_urlsafe(32)
     return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL}), 200
+
+
+@app.post("/api/auth/logout")
+def logout():
+    session.clear()
+    return jsonify({"success": True})
+
+
+@app.post("/api/auth/password")
+def change_password():
+    email, error = require_login()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    current = str(data.get("current_password") or data.get("currentPassword") or "")
+    new_password = str(data.get("new_password") or data.get("newPassword") or "")
+    if len(new_password) < 8 or len(new_password) > 256:
+        return jsonify({"success": False, "message": "New password must be 8-256 characters."}), 400
+    rows = db.get_user_auth_record(email)
+    stored = str(rows[0][1] or "") if rows else ""
+    if not rows or not (check_password_hash(stored, current) if stored.startswith(("pbkdf2:", "scrypt:")) else stored == current):
+        return jsonify({"success": False, "message": "Current password is incorrect."}), 403
+    db.update_password(email, generate_password_hash(new_password))
+    return jsonify({"success": True})
 
 
 @app.get("/api/auth/me")
@@ -151,15 +241,63 @@ def get_user_data():
 
 @app.post("/api/user/data")
 def save_user_data():
-    email = session.get("email")
+    email, error = require_login()
+    if error:
+        return error
     data = request.get_json(silent=True) or {}
     user_data = data.get("user_data")
-    if not email or not isinstance(user_data, dict):
+    if not isinstance(user_data, dict):
         return jsonify({"success": False, "message": "Invalid request"}), 400
-    saved = db.update_user_data(email, user_data)
+    try:
+        if len(json.dumps(user_data, ensure_ascii=False).encode("utf-8")) > MAX_USER_DATA_BYTES:
+            return jsonify({"success": False, "message": "user_data is too large"}), 413
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "user_data must be JSON serializable"}), 400
+    if PROTECTED_FINANCIAL_FIELDS.intersection(user_data):
+        return jsonify({"success": False, "message": "Financial fields are server-managed."}), 403
+    if set(user_data) - ALLOWED_USER_FIELDS:
+        return jsonify({"success": False, "message": "Only profile and KYC fields can be changed."}), 400
+    if "kyc" in user_data:
+        kyc = user_data["kyc"]
+        if not isinstance(kyc, dict) or kyc.get("status") not in {"none", "pending"}:
+            return jsonify({"success": False, "message": "KYC status is server-managed."}), 400
+        if len(str(kyc.get("docNumber", ""))) > 128 or len(str(kyc.get("docType", ""))) > 64:
+            return jsonify({"success": False, "message": "Invalid KYC fields."}), 400
+        if kyc.get("fileData") and not valid_image_data_url(kyc.get("fileData")):
+            return jsonify({"success": False, "message": "Invalid KYC document image."}), 400
+    saved = db.update_user_data_fields(email, user_data)
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
     return jsonify({"success": True})
+
+
+@app.get("/api/admin/user-data")
+def admin_user_data():
+    _, error = require_admin()
+    if error:
+        return error
+    email = clean_email(request.args.get("email"))
+    if not email:
+        return jsonify({"success": False, "message": "Valid email is required"}), 400
+    user_data = db.fetch_user_data_from_neon(email)
+    if user_data is None:
+        return jsonify({"success": False, "message": "User not found"}), 404
+    return jsonify({"success": True, "email": email, "user_data": user_data})
+
+
+@app.post("/api/admin/kyc/approve")
+def approve_kyc():
+    _, error = require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    email = clean_email(data.get("email"))
+    if not email:
+        return jsonify({"success": False, "message": "Valid email is required"}), 400
+    saved = db.set_kyc_status(email, "verified")
+    if saved is None:
+        return jsonify({"success": False, "message": "User not found"}), 404
+    return jsonify({"success": True, "email": email})
 
 
 @app.get("/api/admin/users")
@@ -174,6 +312,9 @@ def get_admin_users():
 
 @app.get("/api/chat/sessions")
 def get_chat_sessions():
+    _, error = require_admin()
+    if error:
+        return jsonify({"status": "error", "message": "Admin access required"}), 403
     return jsonify({"status": "success", "sessions": list(chat_messages_memory.keys())})
 
 
@@ -183,6 +324,8 @@ def get_chat_messages():
     session_id = request.args.get("session_id", "").strip()
     if not session_id or len(session_id) > 200:
         return jsonify({"status": "error", "message": "Invalid session_id"}), 400
+    if not chat_access_allowed(session_id):
+        return jsonify({"status": "error", "message": "Chat access denied"}), 403
     messages = chat_messages_memory.get(session_id, [])
     state = chat_states.get(session_id, {"status": "ai"})
     return jsonify({"status": "success", "messages": messages, "chat_status": state.get("status", "ai")})
@@ -196,12 +339,21 @@ def send_chat_message():
     message_text = str(data.get("message") or "").strip()
     image_data = data.get("image")
     action = data.get("action")
+    is_admin = current_email() == ADMIN_EMAIL
     sender = "admin" if data.get("sender") == "admin" else "user"
 
     if not session_id or len(session_id) > 200:
         return jsonify({"status": "error", "message": "Invalid session_id"}), 400
+    if not chat_access_allowed(session_id):
+        return jsonify({"status": "error", "message": "Chat access denied"}), 403
+    if sender == "admin" and not is_admin:
+        return jsonify({"status": "error", "message": "Admin sender requires admin session"}), 403
+    if action == "close_chat" and not is_admin:
+        return jsonify({"status": "error", "message": "Admin access required"}), 403
     if message_text and len(message_text) > 5000:
         return jsonify({"status": "error", "message": "Message is too long"}), 413
+    if image_data and not valid_image_data_url(image_data):
+        return jsonify({"status": "error", "message": "Invalid or oversized image"}), 413
 
     chat_messages_memory.setdefault(session_id, [])
     chat_states.setdefault(session_id, {"status": "ai"})

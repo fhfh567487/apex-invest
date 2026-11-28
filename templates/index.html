@@ -524,6 +524,11 @@
                 <h3 style="font-size: 18px; color: #fff; margin: 30px 0 20px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">Security</h3>
 
                 <div class="amount-input-group">
+                    <label>Current Password:</label>
+                    <input type="password" id="profileCurrentPassword" placeholder="Required to change password">
+                </div>
+
+                <div class="amount-input-group">
                     <label>New Password:</label>
                     <input type="password" id="profileNewPassword" placeholder="Leave blank to keep current">
                 </div>
@@ -779,14 +784,14 @@
                 </div>
                 <div class="qr-placeholder">SCAN QR<br><span style="font-size: 8px; font-weight: normal; color: #666;">(For mobile payment)</span></div>
                 <div class="wallet-address" id="checkAddress">TJ9v2kX8sL1mN4pQ7wE3rT6yU9iO2aS5dF</div>
-                <button class="btn" onclick="simulateSuccess()">I Have Paid</button>
+                <button class="btn" onclick="simulateSuccess()">Record Demo Attempt</button>
                 <button class="close-btn" onclick="resetModal()">Back to Methods</button>
             </div>
 
             <div class="success-screen" id="stepSuccess">
                 <div class="success-icon">&#10004;</div>
-                <h3>Deposit Processing!</h3>
-                <p style="margin-bottom: 25px;">Your request has been accepted. Funds will be put to work after network confirmation.</p>
+                <h3>Demo Deposit Attempt Recorded</h3>
+                <p style="margin-bottom: 25px;">This is a demo-only client record. No payment was processed and no deposit is confirmed.</p>
                 <button class="btn" onclick="closeModal()">Go to Dashboard</button>
             </div>
         </div>
@@ -887,7 +892,7 @@
         let currentMethodName = '';
         let currentMethodDetails = '';
 
-        const ADMIN_EMAIL = 'binarpok@gmail.com';
+        let currentUserEmail = '';
 
         let currentActiveUserSession = '';
         let isBinarpokAdmin = false;
@@ -896,9 +901,9 @@
         let chatPollingInterval = null;
 
         function initChatSession() {
-            let loggedEmail = localStorage.getItem('apex_logged_user');
+            let loggedEmail = currentUserEmail;
             
-            if (loggedEmail && loggedEmail.trim().toLowerCase() === ADMIN_EMAIL) {
+            if (isBinarpokAdmin) {
                 isBinarpokAdmin = true;
                 const selector = document.getElementById('adminChatSelector');
                 if (selector) selector.style.display = 'flex';
@@ -1034,23 +1039,34 @@
                 const senderType = (item.sender === 'admin' || item.sender === 'support') ? 'admin' : 'user';
                 div.className = 'chat-msg ' + senderType;
                 
-                let contentHtml = '';
                 if (item.text) {
-                    contentHtml += `<div>${item.text.replace(/\n/g, '<br>')}</div>`;
+                    const textNode = document.createElement('div');
+                    String(item.text).split('\n').forEach((line, index) => {
+                        if (index) textNode.appendChild(document.createElement('br'));
+                        textNode.appendChild(document.createTextNode(line));
+                    });
+                    div.appendChild(textNode);
                 }
-                if (item.image) {
-                    contentHtml += `<img src="${item.image}" alt="screenshot" onclick="window.open(this.src)">`;
+                if (item.image && /^(data:image\/[a-z0-9.+-]+;base64,|https:\/\/)/i.test(String(item.image))) {
+                    const image = document.createElement('img');
+                    image.src = String(item.image);
+                    image.alt = 'screenshot';
+                    image.addEventListener('click', () => window.open(image.src, '_blank', 'noopener,noreferrer'));
+                    div.appendChild(image);
                 }
-
-                div.innerHTML = contentHtml;
 
                 if (item.show_buttons && !isBinarpokAdmin) {
                     const btnBox = document.createElement('div');
                     btnBox.className = 'chat-action-buttons';
-                    btnBox.innerHTML = `
-                        <button class="chat-action-btn-yes" onclick="handleChatActionClick('solved_yes')">Да</button>
-                        <button class="chat-action-btn-human" onclick="handleChatActionClick('call_human')">Позвать человека</button>
-                    `;
+                    const yesButton = document.createElement('button');
+                    yesButton.className = 'chat-action-btn-yes';
+                    yesButton.textContent = 'Да';
+                    yesButton.addEventListener('click', () => handleChatActionClick('solved_yes'));
+                    const humanButton = document.createElement('button');
+                    humanButton.className = 'chat-action-btn-human';
+                    humanButton.textContent = 'Позвать человека';
+                    humanButton.addEventListener('click', () => handleChatActionClick('call_human'));
+                    btnBox.append(yesButton, humanButton);
                     div.appendChild(btnBox);
                 }
 
@@ -1193,18 +1209,29 @@
             return userData;
         }
 
-        window.addEventListener('DOMContentLoaded', () => {
-            let savedUser = localStorage.getItem('apex_logged_user');
-            if (savedUser) {
-                loginUserSession(savedUser);
-            } else {
+        window.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const response = await fetch('/api/auth/me');
+                const result = response.ok ? await response.json() : null;
+                if (result && result.success && result.email) {
+                    await loginUserSession(result.email, Boolean(result.isAdmin));
+                } else {
+                    currentUserEmail = '';
+                    isBinarpokAdmin = false;
+                    initChatSession();
+                }
+            } catch (error) {
+                console.warn('Session check failed:', error);
                 initChatSession();
             }
         });
 
-        async function loadFromNeon(email) {
+        async function loadFromNeon(email, adminRequest = false) {
             try {
-                const response = await fetch('/api/user/data');
+                const endpoint = adminRequest
+                    ? `/api/admin/user-data?email=${encodeURIComponent(email)}`
+                    : '/api/user/data';
+                const response = await fetch(endpoint);
                 if (!response.ok) return null;
                 const result = await response.json();
                 return result.user_data ? getCleanUserData(result.user_data) : null;
@@ -1214,31 +1241,36 @@
             return null;
         }
 
-        async function saveToNeon(email, userData, newPassword = null) {
+        async function saveToNeon(email, userData) {
+            // The server owns all financial fields. Send only profile/KYC fields.
+            const safeUserData = {
+                firstName: String(userData?.firstName || '').slice(0, 128),
+                lastName: String(userData?.lastName || '').slice(0, 128),
+                telegram: String(userData?.telegram || '').slice(0, 128)
+            };
+            // Verified KYC is immutable for ordinary users; only submit new/pending KYC.
+            if (userData?.kyc?.status === 'none' || userData?.kyc?.status === 'pending') {
+                safeUserData.kyc = userData.kyc;
+            }
             try {
                 const response = await fetch('/api/user/data', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_data: userData })
+                    body: JSON.stringify({ user_data: safeUserData })
                 });
-                if (!response.ok) throw new Error('Unable to save user data');
+                if (!response.ok) throw new Error('Unable to save profile data');
             } catch (e) {
-                console.warn('Save user data error:', e);
+                console.warn('Save profile data error:', e);
             }
         }
 
-        async function loginUserSession(email) {
-            localStorage.setItem('apex_logged_user', email);
-            
+        async function loginUserSession(email, adminFromServer = false) {
+            currentUserEmail = email;
+            isBinarpokAdmin = adminFromServer;
             authButtonsBlock.style.display = 'none';
             userProfileBlock.style.display = 'flex';
-            
-            if (email.trim().toLowerCase() === ADMIN_EMAIL) {
-                adminBtn.style.display = 'inline-block';
-            } else {
-                adminBtn.style.display = 'none';
-                document.getElementById('adminSection').style.display = 'none';
-            }
+            adminBtn.style.display = isBinarpokAdmin ? 'inline-block' : 'none';
+            if (!isBinarpokAdmin) document.getElementById('adminSection').style.display = 'none';
 
             initChatSession();
 
@@ -1246,12 +1278,11 @@
             if (serverData) {
                 localStorage.setItem('user_data_' + email, JSON.stringify(serverData));
             }
-            
             loadUserData(email);
         }
 
-        function loadUserData(email) {
-            let rawData = localStorage.getItem('user_data_' + email);
+        function loadUserData(email, providedData = null) {
+            let rawData = providedData || localStorage.getItem('user_data_' + email);
             let userData = getCleanUserData(rawData);
 
             let fullName = [];
@@ -1318,7 +1349,7 @@
             profileView.style.display = 'none';
             kycView.style.display = 'block';
 
-            let email = localStorage.getItem('apex_logged_user');
+            let email = currentUserEmail;
             let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
             
             document.getElementById('kycDocType').value = userData.kyc.docType || 'National Passport';
@@ -1340,7 +1371,7 @@
         }
 
         function submitKycData() {
-            let email = localStorage.getItem('apex_logged_user');
+            let email = currentUserEmail;
             let docType = document.getElementById('kycDocType').value;
             let docNumber = document.getElementById('kycDocNumber').value.trim();
             let fileInput = document.getElementById('kycFile');
@@ -1389,11 +1420,12 @@
             kycView.style.display = 'none';
             profileView.style.display = 'block';
             
-            let email = localStorage.getItem('apex_logged_user');
+            let email = currentUserEmail;
             let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
             
             document.getElementById('profileFirstName').value = userData.firstName || '';
             document.getElementById('profileLastName').value = userData.lastName || '';
+            document.getElementById('profileCurrentPassword').value = '';
             document.getElementById('profileNewPassword').value = '';
             document.getElementById('profileConfirmPassword').value = '';
         }
@@ -1404,7 +1436,7 @@
         }
 
         function openTelegramBot() {
-            const email = (localStorage.getItem('apex_logged_user') || '').trim().toLowerCase();
+            const email = (currentUserEmail || '').trim().toLowerCase();
             let startPayload = 'link';
             if (email && email.indexOf('@') !== -1) {
                 try {
@@ -1421,38 +1453,45 @@
         }
 
         async function saveProfileData() {
-            let email = localStorage.getItem('apex_logged_user');
+            const email = currentUserEmail;
             if (!email) return;
 
-            let newPass = document.getElementById('profileNewPassword').value;
-            let confirmPass = document.getElementById('profileConfirmPassword').value;
-
+            const currentPass = document.getElementById('profileCurrentPassword').value;
+            const newPass = document.getElementById('profileNewPassword').value;
+            const confirmPass = document.getElementById('profileConfirmPassword').value;
             if (newPass || confirmPass) {
+                if (!currentPass) {
+                    showCustomAlert('Enter your current password to change it.', 'Error');
+                    return;
+                }
                 if (newPass !== confirmPass) {
                     showCustomAlert('New passwords do not match! Please check your input.', 'Error');
                     return;
                 }
-                if (newPass.length < 6) {
-                    showCustomAlert('Password must be at least 6 characters long.', 'Error');
+                if (newPass.length < 8) {
+                    showCustomAlert('Password must be at least 8 characters long.', 'Error');
+                    return;
+                }
+                const passwordResponse = await fetch('/api/auth/password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ current_password: currentPass, new_password: newPass })
+                });
+                const passwordResult = await passwordResponse.json();
+                if (!passwordResponse.ok || !passwordResult.success) {
+                    showCustomAlert(passwordResult.message || 'Password update failed.', 'Error');
                     return;
                 }
             }
 
-            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+            const userData = getCleanUserData(localStorage.getItem('user_data_' + email));
             userData.firstName = document.getElementById('profileFirstName').value.trim();
             userData.lastName = document.getElementById('profileLastName').value.trim();
-            
             localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-            await saveToNeon(email, userData, newPass || null);
-            
+            await saveToNeon(email, userData);
             loadUserData(email);
             hideProfileView();
-
-            if (newPass) {
-                showCustomAlert('Profile settings and password successfully updated!', 'Success');
-            } else {
-                showCustomAlert('Profile settings successfully saved!', 'Success');
-            }
+            showCustomAlert(newPass ? 'Profile and password updated.' : 'Profile settings saved.', 'Success');
         }
 
         function toggleDashboard(forceState) {
@@ -1479,7 +1518,7 @@
         }
 
         function requestWithdrawal() {
-            let email = localStorage.getItem('apex_logged_user');
+            let email = currentUserEmail;
             if (!email) {
                 openAuthModal('login');
                 return;
@@ -1504,7 +1543,12 @@
         }
 
         function submitWithdrawal() {
-            let email = localStorage.getItem('apex_logged_user');
+            // No real withdrawal backend exists yet; never mutate a balance in the browser.
+            closeModal();
+            showCustomAlert('Withdrawals are disabled in this demo until a server-side ledger and payment provider are integrated.', 'Demo only');
+            return;
+
+            let email = currentUserEmail;
             if (!email) return;
 
             let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
@@ -1605,7 +1649,7 @@
 
                 authSuccessBadge.innerText = isRegisterMode ? 'Registration successful!' : 'Signed in successfully!';
                 authSuccessBadge.style.display = 'block';
-                await loginUserSession(result.email || emailVal);
+                await loginUserSession(result.email || emailVal, Boolean(result.isAdmin));
                 closeModal();
                 toggleDashboard(true);
             } catch (error) {
@@ -1615,18 +1659,24 @@
             }
         }
 
-        function logout() {
-            localStorage.removeItem('apex_logged_user');
+        async function logout() {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+            } catch (error) {
+                console.warn('Logout request failed:', error);
+            }
+            currentUserEmail = '';
+            isBinarpokAdmin = false;
             initChatSession();
             userProfileBlock.style.display = 'none';
             authButtonsBlock.style.display = 'flex';
+            adminBtn.style.display = 'none';
             document.getElementById('adminSection').style.display = 'none';
             toggleDashboard(false);
         }
 
         function toggleAdminPanel() {
-            let currentUser = localStorage.getItem('apex_logged_user');
-            if (!currentUser || currentUser.trim().toLowerCase() !== ADMIN_EMAIL) return;
+            if (!isBinarpokAdmin) return;
 
             const adminSection = document.getElementById('adminSection');
             if (adminSection.style.display === 'block') {
@@ -1639,8 +1689,7 @@
         }
 
         async function loadAdminUsers() {
-            let currentUser = localStorage.getItem('apex_logged_user');
-            if (!currentUser || currentUser.trim().toLowerCase() !== ADMIN_EMAIL) return;
+            if (!isBinarpokAdmin) return;
 
             const tbody = document.getElementById('adminUsersBody');
             tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading data...</td></tr>';
@@ -1665,19 +1714,54 @@
                     
                     let fileLink = userData.kyc.fileData ? `<a href="${userData.kyc.fileData}" target="_blank" style="color:#38bdf8;">Scan</a>` : 'No file';
 
-                    let row = document.createElement('tr');
-                    row.innerHTML = `
-                        <td style="color: var(--accent); font-family: monospace;">${user.id148877 || user.id || 'N/A'}</td>
-                        <td>
-                            <a href="javascript:void(0)" onclick="viewUserDashboard('${userEmail}')" style="color: #fff; text-decoration: underline; font-weight: 700;">
-                                ${userEmail || '—'}
-                            </a>
-                        </td>
-                        <td style="font-family: monospace; color: var(--warning);">Hidden</td>
-                        <td style="color: var(--accent); font-weight: 800;">${userBalance}</td>
-                        <td>${kycDisplay} ${kycSt === 'pending' ? `<button onclick="approveKyc('${userEmail}')" style="margin-left:5px; background:var(--accent); border:none; padding:2px 6px; border-radius:4px; font-weight:bold; cursor:pointer;">Approve</button>` : ''}</td>
-                        <td>${fileLink}</td>
-                    `;
+                    const row = document.createElement('tr');
+                    const addCell = (text, style) => {
+                        const cell = document.createElement('td');
+                        cell.textContent = text;
+                        if (style) cell.style.cssText = style;
+                        row.appendChild(cell);
+                        return cell;
+                    };
+                    addCell(user.id148877 || user.id || 'N/A', 'color: var(--accent); font-family: monospace;');
+                    const emailCell = document.createElement('td');
+                    const emailLink = document.createElement('a');
+                    emailLink.href = '#';
+                    emailLink.textContent = userEmail || '—';
+                    emailLink.style.cssText = 'color: #fff; text-decoration: underline; font-weight: 700;';
+                    emailLink.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        viewUserDashboard(userEmail);
+                    });
+                    emailCell.appendChild(emailLink);
+                    row.appendChild(emailCell);
+                    addCell('Hidden', 'font-family: monospace; color: var(--warning);');
+                    addCell(userBalance, 'color: var(--accent); font-weight: 800;');
+                    const kycCell = document.createElement('td');
+                    const kycStatus = document.createElement('span');
+                    kycStatus.textContent = kycSt === 'verified' ? 'Verified' : (kycSt === 'pending' ? 'Under Review' : 'Not Verified');
+                    kycStatus.style.color = kycSt === 'verified' ? 'var(--accent)' : (kycSt === 'pending' ? 'var(--warning)' : 'var(--danger)');
+                    kycCell.appendChild(kycStatus);
+                    if (kycSt === 'pending') {
+                        const approveButton = document.createElement('button');
+                        approveButton.textContent = 'Approve';
+                        approveButton.style.cssText = 'margin-left:5px; background:var(--accent); border:none; padding:2px 6px; border-radius:4px; font-weight:bold; cursor:pointer;';
+                        approveButton.addEventListener('click', () => approveKyc(userEmail));
+                        kycCell.appendChild(approveButton);
+                    }
+                    row.appendChild(kycCell);
+                    const fileCell = document.createElement('td');
+                    if (userData.kyc.fileData && /^(data:image\/[a-z0-9.+-]+;base64,|https:\/\/)/i.test(userData.kyc.fileData)) {
+                        const fileAnchor = document.createElement('a');
+                        fileAnchor.href = userData.kyc.fileData;
+                        fileAnchor.target = '_blank';
+                        fileAnchor.rel = 'noopener noreferrer';
+                        fileAnchor.textContent = 'Scan';
+                        fileAnchor.style.color = '#38bdf8';
+                        fileCell.appendChild(fileAnchor);
+                    } else {
+                        fileCell.textContent = 'No file';
+                    }
+                    row.appendChild(fileCell);
                     tbody.appendChild(row);
                 });
             } catch (err) {
@@ -1686,19 +1770,32 @@
         }
 
         async function approveKyc(targetEmail) {
-            let serverData = await loadFromNeon(targetEmail) || getCleanUserData(localStorage.getItem('user_data_' + targetEmail));
-            serverData.kyc.status = 'verified';
-            delete serverData.kyc.approveAt;
-            localStorage.setItem('user_data_' + targetEmail, JSON.stringify(serverData));
-            await saveToNeon(targetEmail, serverData);
-            showCustomAlert(`KYC for user ${targetEmail} successfully approved!`, 'Success');
-            loadAdminUsers();
+            if (!isBinarpokAdmin || !targetEmail) return;
+            try {
+                const response = await fetch('/api/admin/kyc/approve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: targetEmail })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'KYC approval failed');
+                showCustomAlert(`KYC for user ${targetEmail} successfully approved!`, 'Success');
+                loadAdminUsers();
+            } catch (error) {
+                showCustomAlert(error.message || 'KYC approval failed', 'Error');
+            }
         }
 
-        function viewUserDashboard(email) {
+        async function viewUserDashboard(email) {
+            if (!isBinarpokAdmin || !email) return;
+            const userData = await loadFromNeon(email, true);
+            if (!userData) {
+                showCustomAlert('Unable to load selected user data.', 'Error');
+                return;
+            }
             document.getElementById('adminSection').style.display = 'none';
             dashUserEmail.innerText = `${email} (Admin View)`;
-            loadUserData(email);
+            loadUserData(email, userData);
             toggleDashboard(true);
         }
 
@@ -1767,7 +1864,7 @@
             checkPlan.innerText = currentPlan;
             checkAmount.innerText = `$${amount}`;
             checkMethod.innerText = currentMethodName;
-            checkAddress.innerHTML = currentMethodDetails;
+            checkAddress.textContent = currentMethodDetails.replace(/<[^>]*>/g, '');
 
             stepSelection.style.display = 'none';
             stepCheckout.style.display = 'block';
@@ -1777,37 +1874,15 @@
             stepCheckout.style.display = 'none';
             stepSuccess.style.display = 'block';
 
-            const email = localStorage.getItem('apex_logged_user');
+            const email = currentUserEmail;
             const amount = parseFloat(investAmountInput.value);
             
-            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
-
-            userData.totalInvested += amount;
-            userData.activeDeposits += 1;
-            
-            const config = PLAN_CONFIGS[currentPlan] || { days: 1, totalProfitPct: 0.12, dailyPct: 0.12 };
-            const now = Date.now();
-            const durationMs = config.days * 24 * 60 * 60 * 1000;
-
-            userData.transactions.unshift({
-                type: 'DEPOSIT',
-                plan: currentPlan,
-                amount: amount,
-                method: currentMethodName,
-                details: currentMethodDetails,
-                date: new Date().toLocaleDateString(),
-                status: 'Active',
-                startDate: now,
-                targetTime: now + durationMs,
-                totalDays: config.days,
-                dailyPct: config.dailyPct,
-                daysPaid: 0,
-                payoutProcessed: false
-            });
-
-            localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-            saveToNeon(email, userData);
-            loadUserData(email);
+            // Do not write a client-created deposit into the account. The demo ends here.
+            const notice = document.querySelector('#stepSuccess h3');
+            const description = document.querySelector('#stepSuccess p');
+            if (notice) notice.textContent = 'Demo payment flow';
+            if (description) description.textContent = 'No deposit was recorded. A server-side payment provider is required to confirm funds.';
+            showCustomAlert('No funds were credited. This is a demonstration only.', 'Demo only');
         }
 
         function resetModal() {
