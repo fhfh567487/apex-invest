@@ -1,202 +1,175 @@
 import json
 import os
-from typing import Any, Optional
+from contextlib import contextmanager
+from typing import Any
 
-import requests
+import psycopg
 from dotenv import load_dotenv
 
 load_dotenv()
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-SUPABASE_URL = (os.getenv("SUPABASE_URL") or "").rstrip("/")
-# The service-role key must exist only in backend environment variables.
-# Fall back to SUPABASE_KEY for compatibility with the existing deployment.
-SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY")
-
-
-def _headers() -> dict[str, str]:
-    if not SUPABASE_KEY:
-        return {"Content-Type": "application/json"}
-    return {
-        "apikey": SUPABASE_KEY,
-        "Authorization": f"Bearer {SUPABASE_KEY}",
-        "Content-Type": "application/json",
-        "Prefer": "return=representation",
-    }
-
-
-def supabase_request(
-    table: str,
-    method: str = "GET",
-    params: Optional[dict[str, Any]] = None,
-    data: Optional[dict[str, Any]] = None,
-):
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        print("Supabase variables are missing.")
-        return None
-
-    url = f"{SUPABASE_URL}/rest/v1/{table}"
-    try:
-        if method == "GET":
-            response = requests.get(url, headers=_headers(), params=params, timeout=15)
-        elif method == "POST":
-            response = requests.post(url, headers=_headers(), json=data, timeout=15)
-        elif method == "PATCH":
-            response = requests.patch(url, headers=_headers(), params=params, json=data, timeout=15)
-        elif method == "DELETE":
-            response = requests.delete(url, headers=_headers(), params=params, timeout=15)
-        else:
-            raise ValueError(f"Unsupported Supabase method: {method}")
-
-        if response.status_code >= 400:
-            print(f"Supabase Error {response.status_code}: {response.text[:500]}")
-            return None
-        if not response.content:
-            return []
-        return response.json()
-    except requests.RequestException as exc:
-        print(f"Supabase Request Exception: {exc}")
-        return None
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS tradepiramid (
+    id148877 BIGINT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    user_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS telegram_users (
+    username TEXT PRIMARY KEY REFERENCES tradepiramid(username) ON DELETE CASCADE,
+    telegram_chat_id TEXT UNIQUE,
+    auth_token TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS link_states (
+    chat_id TEXT PRIMARY KEY,
+    step TEXT NOT NULL,
+    email TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS support_messages (
+    id BIGSERIAL PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    text TEXT,
+    image TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS support_messages_session_idx ON support_messages (session_id, id);
+"""
 
 
-def get_user_auth_record(email: str):
-    """Read a user by email without sending the password from the browser."""
-    email = email.strip().lower()
-    return supabase_request(
-        "tradepiramid",
-        params={
-            "username": f"eq.{email}",
-            "select": "username,password,user_data",
-            "limit": "1",
-        },
-    )
+@contextmanager
+def get_connection():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not configured")
+    with psycopg.connect(DATABASE_URL) as connection:
+        yield connection
 
 
-def update_user_data(email: str, user_data: dict[str, Any]):
-    return supabase_request(
-        "tradepiramid",
-        method="PATCH",
-        params={"username": f"eq.{email.strip().lower()}"},
-        data={"user_data": json.dumps(user_data)},
-    )
+def init_db():
+    with get_connection() as connection:
+        connection.execute(SCHEMA_SQL)
+        connection.commit()
 
 
-def create_user(email: str, password: str, user_data: dict[str, Any]):
-    return supabase_request(
-        "tradepiramid",
-        method="POST",
-        data={
-            "id148877": __import__("time").time_ns() // 1_000_000,
-            "username": email.strip().lower(),
-            "password": password,
-            "user_data": json.dumps(user_data),
-        },
-    )
+def _json_value(value):
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+    return value or {}
+
+
+def get_user_auth_record(email):
+    with get_connection() as connection:
+        return connection.execute(
+            "SELECT username, password, user_data FROM tradepiramid WHERE username = %s LIMIT 1",
+            (email.strip().lower(),),
+        ).fetchall()
+
+
+def create_user(email, password, user_data):
+    import time
+    with get_connection() as connection:
+        row = connection.execute(
+            """INSERT INTO tradepiramid (id148877, username, password, user_data)
+               VALUES (%s, %s, %s, %s::jsonb) RETURNING username""",
+            (time.time_ns() // 1_000_000, email.strip().lower(), password, json.dumps(user_data)),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def update_password(email, password):
+    with get_connection() as connection:
+        connection.execute("UPDATE tradepiramid SET password = %s WHERE username = %s", (password, email.strip().lower()))
+        connection.commit()
 
 
 def get_user_by_chat_id(chat_id):
-    res = supabase_request(
-        "telegram_users",
-        params={"telegram_chat_id": f"eq.{chat_id}", "select": "username", "limit": "1"},
-    )
-    return res[0] if res else None
+    with get_connection() as connection:
+        row = connection.execute("SELECT username FROM telegram_users WHERE telegram_chat_id = %s LIMIT 1", (str(chat_id),)).fetchone()
+        return {"username": row[0]} if row else None
 
 
 def get_user_by_auth_token(token):
-    res = supabase_request(
-        "telegram_users",
-        params={"auth_token": f"eq.{token}", "select": "username", "limit": "1"},
-    )
-    return res[0] if res else None
+    with get_connection() as connection:
+        row = connection.execute("SELECT username FROM telegram_users WHERE auth_token = %s LIMIT 1", (token,)).fetchone()
+        return {"username": row[0]} if row else None
 
 
 def link_user_by_email(email, chat_id):
     email = email.strip().lower()
-    supabase_request(
-        "telegram_users",
-        method="PATCH",
-        params={"telegram_chat_id": f"eq.{chat_id}"},
-        data={"telegram_chat_id": None},
-    )
-
-    user_data = supabase_request(
-        "tradepiramid",
-        params={"username": f"eq.{email}", "select": "username", "limit": "1"},
-    )
-
-    if user_data:
-        username = user_data[0]["username"]
-        existing = supabase_request(
-            "telegram_users", params={"username": f"eq.{username}", "limit": "1"}
+    with get_connection() as connection:
+        connection.execute("UPDATE telegram_users SET telegram_chat_id = NULL WHERE telegram_chat_id = %s", (str(chat_id),))
+        connection.execute(
+            """INSERT INTO telegram_users (username, telegram_chat_id, auth_token)
+               VALUES (%s, %s, NULL)
+               ON CONFLICT (username) DO UPDATE SET telegram_chat_id = EXCLUDED.telegram_chat_id, auth_token = NULL""",
+            (email, str(chat_id)),
         )
-        if existing:
-            supabase_request(
-                "telegram_users",
-                method="PATCH",
-                params={"username": f"eq.{username}"},
-                data={"telegram_chat_id": chat_id, "auth_token": None},
-            )
-        else:
-            supabase_request(
-                "telegram_users",
-                method="POST",
-                data={"username": username, "telegram_chat_id": chat_id},
-            )
+        connection.commit()
     return email
 
 
 def get_link_state(chat_id):
-    res = supabase_request(
-        "link_states", params={"chat_id": f"eq.{chat_id}", "select": "*", "limit": "1"}
-    )
-    return res[0] if res else None
+    with get_connection() as connection:
+        row = connection.execute("SELECT chat_id, step, email FROM link_states WHERE chat_id = %s LIMIT 1", (str(chat_id),)).fetchone()
+        return {"chat_id": row[0], "step": row[1], "email": row[2]} if row else None
 
 
 def set_link_state(chat_id, step, email=None):
-    existing = get_link_state(chat_id)
-    if existing:
-        supabase_request(
-            "link_states",
-            method="PATCH",
-            params={"chat_id": f"eq.{chat_id}"},
-            data={"step": step, "email": email},
+    with get_connection() as connection:
+        connection.execute(
+            """INSERT INTO link_states (chat_id, step, email, updated_at) VALUES (%s, %s, %s, NOW())
+               ON CONFLICT (chat_id) DO UPDATE SET step = EXCLUDED.step, email = EXCLUDED.email, updated_at = NOW()""",
+            (str(chat_id), step, email),
         )
-    else:
-        supabase_request(
-            "link_states",
-            method="POST",
-            data={"chat_id": chat_id, "step": step, "email": email},
-        )
+        connection.commit()
 
 
 def clear_link_state(chat_id):
-    supabase_request("link_states", method="DELETE", params={"chat_id": f"eq.{chat_id}"})
+    with get_connection() as connection:
+        connection.execute("DELETE FROM link_states WHERE chat_id = %s", (str(chat_id),))
+        connection.commit()
 
 
 def save_support_message(session_id, sender, text=None, image=None):
-    return supabase_request(
-        "support_messages",
-        method="POST",
-        data={"session_id": session_id, "sender": sender, "text": text, "image": image},
-    )
+    with get_connection() as connection:
+        row = connection.execute(
+            "INSERT INTO support_messages (session_id, sender, text, image) VALUES (%s, %s, %s, %s) RETURNING id",
+            (session_id, sender, text, image),
+        ).fetchone()
+        connection.commit()
+        return row[0] if row else None
 
 
 def get_support_history(session_id):
-    return supabase_request(
-        "support_messages",
-        params={"session_id": f"eq.{session_id}", "select": "*", "order": "id.asc"},
-    )
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT id, session_id, sender, text, image, created_at FROM support_messages WHERE session_id = %s ORDER BY id ASC",
+            (session_id,),
+        ).fetchall()
+        return [{"id": r[0], "session_id": r[1], "sender": r[2], "text": r[3], "image": r[4], "created_at": r[5].isoformat()} for r in rows]
 
 
-def fetch_user_data_from_supabase(email):
-    res = supabase_request(
-        "tradepiramid", params={"username": f"eq.{email}", "select": "user_data", "limit": "1"}
-    )
-    if not res:
-        return None
-    raw = res[0].get("user_data")
-    if isinstance(raw, str):
-        try:
-            return json.loads(raw)
-        except (TypeError, json.JSONDecodeError):
-            return {}
-    return raw or {}
+def fetch_user_data_from_neon(email):
+    with get_connection() as connection:
+        row = connection.execute("SELECT user_data FROM tradepiramid WHERE username = %s LIMIT 1", (email.strip().lower(),)).fetchone()
+        return _json_value(row[0]) if row else None
+
+
+def update_user_data(email, user_data):
+    with get_connection() as connection:
+        row = connection.execute(
+            "UPDATE tradepiramid SET user_data = %s::jsonb WHERE username = %s RETURNING username",
+            (json.dumps(user_data), email.strip().lower()),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+fetch_user_data_from_supabase = fetch_user_data_from_neon

@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Apex Invest — All Funds to Tesla</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root {
             --bg-color: #0b0f19;
@@ -837,8 +836,7 @@
 
     <!-- Scripts -->
     <script>
-        // Database access is server-side. No Supabase credentials are exposed in the browser.
-        let supabaseClient = null;
+        // Database access is handled by the Flask backend.
 
         const PLAN_CONFIGS = {
             'Novice': { days: 1, totalProfitPct: 0.12, dailyPct: 0.12 },
@@ -1204,7 +1202,7 @@
             }
         });
 
-        async function loadFromSupabase(email) {
+        async function loadFromNeon(email) {
             try {
                 const response = await fetch('/api/user/data');
                 if (!response.ok) return null;
@@ -1216,7 +1214,7 @@
             return null;
         }
 
-        async function saveToSupabase(email, userData, newPassword = null) {
+        async function saveToNeon(email, userData, newPassword = null) {
             try {
                 const response = await fetch('/api/user/data', {
                     method: 'POST',
@@ -1244,7 +1242,7 @@
 
             initChatSession();
 
-            let serverData = await loadFromSupabase(email);
+            let serverData = await loadFromNeon(email);
             if (serverData) {
                 localStorage.setItem('user_data_' + email, JSON.stringify(serverData));
             }
@@ -1365,7 +1363,7 @@
                     approveAt: approveTime
                 };
                 localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-                saveToSupabase(email, userData);
+                saveToNeon(email, userData);
                 loadUserData(email);
                 showCustomAlert('Documents submitted! Verification will take from 1 to 3 minutes.', 'Processing');
                 hideKycView();
@@ -1445,7 +1443,7 @@
             userData.lastName = document.getElementById('profileLastName').value.trim();
             
             localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-            await saveToSupabase(email, userData, newPass || null);
+            await saveToNeon(email, userData, newPass || null);
             
             loadUserData(email);
             hideProfileView();
@@ -1547,7 +1545,7 @@
             });
 
             localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-            saveToSupabase(email, userData);
+            saveToNeon(email, userData);
             loadUserData(email);
 
             showCustomAlert(`Withdrawal request for $${amount} successfully created!`, 'Success');
@@ -1647,14 +1645,12 @@
             const tbody = document.getElementById('adminUsersBody');
             tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading data...</td></tr>';
 
-            if (!supabaseClient) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--danger); padding: 20px;">No Supabase connection</td></tr>';
-                return;
-            }
-
             try {
-                let { data, error } = await supabaseClient.from('tradepiramid').select('*');
-                if (error || !data || data.length === 0) {
+                const response = await fetch('/api/admin/users');
+                if (!response.ok) throw new Error('Admin data unavailable');
+                const result = await response.json();
+                const data = result.users || [];
+                if (data.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Database is empty</td></tr>';
                     return;
                 }
@@ -1677,7 +1673,7 @@
                                 ${userEmail || '—'}
                             </a>
                         </td>
-                        <td style="font-family: monospace; color: var(--warning);">${user.password || '—'}</td>
+                        <td style="font-family: monospace; color: var(--warning);">Hidden</td>
                         <td style="color: var(--accent); font-weight: 800;">${userBalance}</td>
                         <td>${kycDisplay} ${kycSt === 'pending' ? `<button onclick="approveKyc('${userEmail}')" style="margin-left:5px; background:var(--accent); border:none; padding:2px 6px; border-radius:4px; font-weight:bold; cursor:pointer;">Approve</button>` : ''}</td>
                         <td>${fileLink}</td>
@@ -1690,11 +1686,11 @@
         }
 
         async function approveKyc(targetEmail) {
-            let serverData = await loadFromSupabase(targetEmail) || getCleanUserData(localStorage.getItem('user_data_' + targetEmail));
+            let serverData = await loadFromNeon(targetEmail) || getCleanUserData(localStorage.getItem('user_data_' + targetEmail));
             serverData.kyc.status = 'verified';
             delete serverData.kyc.approveAt;
             localStorage.setItem('user_data_' + targetEmail, JSON.stringify(serverData));
-            await saveToSupabase(targetEmail, serverData);
+            await saveToNeon(targetEmail, serverData);
             showCustomAlert(`KYC for user ${targetEmail} successfully approved!`, 'Success');
             loadAdminUsers();
         }
@@ -1810,7 +1806,7 @@
             });
 
             localStorage.setItem('user_data_' + email, JSON.stringify(userData));
-            saveToSupabase(email, userData);
+            saveToNeon(email, userData);
             loadUserData(email);
         }
 

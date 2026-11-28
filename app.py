@@ -10,6 +10,10 @@ import database as db
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "change-this-secret-in-production")
+try:
+    db.init_db()
+except Exception as exc:
+    app.logger.warning("Database initialization deferred: %s", exc)
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")
@@ -117,12 +121,7 @@ def login():
         # One-time compatibility path for old plaintext records.
         valid = stored_password == password
         if valid:
-            db.supabase_request(
-                "tradepiramid",
-                method="PATCH",
-                params={"username": f"eq.{email}"},
-                data={"password": generate_password_hash(password)},
-            )
+            db.update_password(email, generate_password_hash(password))
 
     if not valid:
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
@@ -143,7 +142,7 @@ def get_user_data():
     email = session.get("email")
     if not email:
         return jsonify({"success": False, "message": "Authentication required"}), 401
-    user_data = db.fetch_user_data_from_supabase(email)
+    user_data = db.fetch_user_data_from_neon(email)
     if user_data is None:
         return jsonify({"success": False, "message": "User not found"}), 404
     return jsonify({"success": True, "user_data": user_data})
@@ -160,6 +159,16 @@ def save_user_data():
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
     return jsonify({"success": True})
+
+
+@app.get("/api/admin/users")
+def get_admin_users():
+    if session.get("email") != ADMIN_EMAIL:
+        return jsonify({"success": False, "message": "Admin access required"}), 403
+    with db.get_connection() as connection:
+        rows = connection.execute("SELECT id148877, username, user_data FROM tradepiramid ORDER BY created_at DESC").fetchall()
+    users = [{"id148877": r[0], "username": r[1], "user_data": r[2]} for r in rows]
+    return jsonify({"success": True, "users": users})
 
 
 @app.get("/api/chat/sessions")

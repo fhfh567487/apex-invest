@@ -76,19 +76,18 @@ def cancel_keyboard():
     kb.row("❌ Отмена")
     return kb
 
-def verify_login_supabase(email, password):
-    from database import supabase_request
+def verify_login_neon(email, password):
+    from werkzeug.security import check_password_hash
     email = email.strip().lower()
-    password = password.strip()
-
-    params = {"username": f"eq.{email}", "select": "username,password,user_data"}
-    data = supabase_request("tradepiramid", params=params)
-
-    if not data: return {"error": "not_found"}
-    row = data[0]
-    if str(row.get("password") or "") != password:
+    rows = db.get_user_auth_record(email)
+    if not rows:
+        return {"error": "not_found"}
+    row = rows[0]
+    stored = str(row[1] or "")
+    valid = check_password_hash(stored, password) if stored.startswith(("pbkdf2:", "scrypt:")) else stored == password
+    if not valid:
         return {"error": "bad_password"}
-    return {"ok": True, "username": row.get("username"), "user_data": row.get("user_data")}
+    return {"ok": True, "username": row[0], "user_data": row[2]}
 
 # --- Handlers ---
 
@@ -100,7 +99,7 @@ def handle_start(message):
     linked = db.get_user_by_chat_id(chat_id)
     if linked:
         email = linked['username']
-        user_data = db.fetch_user_data_from_supabase(email) or {}
+        user_data = db.fetch_user_data_from_neon(email) or {}
         bot.send_message(chat_id, f"👋 Снова здравствуйте!\n\nАккаунт: `{email}`\n\nВыберите действие:",
                          parse_mode="Markdown", reply_markup=main_keyboard())
         bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
@@ -115,7 +114,7 @@ def handle_start(message):
         if token_user:
             email = token_user['username']
             db.link_user_by_email(email, chat_id)
-            user_data = db.fetch_user_data_from_supabase(email) or {}
+            user_data = db.fetch_user_data_from_neon(email) or {}
             bot.send_message(chat_id, f"✅ Аккаунт привязан!\n\nEmail: `{email}`", parse_mode="Markdown", reply_markup=main_keyboard())
             bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
             return
@@ -139,7 +138,7 @@ def handle_balance(message):
         return
 
     email = user['username']
-    user_data = db.fetch_user_data_from_supabase(email)
+    user_data = db.fetch_user_data_from_neon(email)
     if user_data is None:
         bot.reply_to(message, "⚠️ Ошибка загрузки данных.", reply_markup=main_keyboard())
         return
@@ -158,7 +157,7 @@ def handle_earnings(message):
         return
 
     email = user['username']
-    user_data = db.fetch_user_data_from_supabase(email)
+    user_data = db.fetch_user_data_from_neon(email)
     if user_data is None:
         bot.reply_to(message, "⚠️ Ошибка загрузки данных.", reply_markup=main_keyboard())
         return
@@ -186,8 +185,9 @@ def cancel_link(message):
 def unlink_account(message):
     chat_id = message.chat.id
     db.clear_link_state(chat_id)
-    from database import supabase_request
-    supabase_request("telegram_users", method="PATCH", params={"telegram_chat_id": f"eq.{chat_id}"}, data={"telegram_chat_id": None})
+    with db.get_connection() as connection:
+        connection.execute("UPDATE telegram_users SET telegram_chat_id = NULL WHERE telegram_chat_id = %s", (str(chat_id),))
+        connection.commit()
     bot.reply_to(message, "✅ Telegram отвязан.", reply_markup=main_keyboard())
 
 @bot.message_handler(func=lambda m: db.get_link_state(m.chat.id) is not None)
@@ -223,14 +223,14 @@ def handle_login_flow(message):
         db.clear_link_state(chat_id)
         bot.send_message(chat_id, "⏳ Проверяю...")
 
-        res = verify_login_supabase(email, text)
+        res = verify_login_neon(email, text)
         if res.get("error"):
             msg = "❌ Ошибка: Неверный email или пароль."
             bot.send_message(chat_id, msg, reply_markup=main_keyboard())
             return
 
         db.link_user_by_email(email, chat_id)
-        user_data = res.get("user_data") or db.fetch_user_data_from_supabase(email) or {}
+        user_data = res.get("user_data") or db.fetch_user_data_from_neon(email) or {}
         bot.send_message(chat_id, f"✅ Аккаунт привязан!", reply_markup=main_keyboard())
         bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
 
