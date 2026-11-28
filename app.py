@@ -37,7 +37,9 @@ except Exception as exc:
 SUPPORT_BOT_TOKEN = os.getenv("SUPPORT_BOT_TOKEN")
 SUPPORT_ADMIN_CHAT_ID = os.getenv("SUPPORT_ADMIN_CHAT_ID")
 USER_BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
-USER_BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
+# The website must always open the dedicated personal-use bot, not the support bot.
+# Keep the canonical username here so an old/mistyped Render value cannot redirect users.
+USER_BOT_USERNAME = "Appexinvested_bot"
 TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
 # Prefer Render's own service URL so a stale or mistyped manual value cannot
 # leave Telegram pointing at an old deployment address.
