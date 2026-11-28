@@ -39,7 +39,9 @@ SUPPORT_ADMIN_CHAT_ID = os.getenv("SUPPORT_ADMIN_CHAT_ID")
 USER_BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
 USER_BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
-TELEGRAM_PUBLIC_URL = (os.getenv("WEBHOOK_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+# Prefer Render's own service URL so a stale or mistyped manual value cannot
+# leave Telegram pointing at an old deployment address.
+TELEGRAM_PUBLIC_URL = (os.getenv("RENDER_EXTERNAL_URL") or os.getenv("WEBHOOK_BASE_URL") or "").strip().rstrip("/")
 if not TELEGRAM_WEBHOOK_SECRET and USER_BOT_TOKEN:
     TELEGRAM_WEBHOOK_SECRET = hashlib.sha256(USER_BOT_TOKEN.encode("utf-8")).hexdigest()[:32]
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
@@ -54,22 +56,36 @@ chat_states = {}
 
 
 def configure_user_bot_webhook():
-    if not USER_BOT_TOKEN or not TELEGRAM_PUBLIC_URL or not TELEGRAM_WEBHOOK_SECRET:
+    missing = []
+    if not USER_BOT_TOKEN:
+        missing.append("USER_BOT_TOKEN")
+    if not TELEGRAM_PUBLIC_URL:
+        missing.append("RENDER_EXTERNAL_URL/WEBHOOK_BASE_URL")
+    if not TELEGRAM_WEBHOOK_SECRET:
+        missing.append("TELEGRAM_WEBHOOK_SECRET")
+    if missing:
+        app.logger.error("Telegram user webhook is not configured; missing %s", ", ".join(missing))
         return
+
+    webhook_url = f"{TELEGRAM_PUBLIC_URL}/api/telegram/webhook"
     try:
         response = requests.post(
             f"https://api.telegram.org/bot{USER_BOT_TOKEN}/setWebhook",
             json={
-                "url": f"{TELEGRAM_PUBLIC_URL}/api/telegram/webhook",
+                "url": webhook_url,
                 "secret_token": TELEGRAM_WEBHOOK_SECRET,
                 "allowed_updates": ["message", "callback_query"],
             },
             timeout=10,
         )
-        if not response.ok:
-            app.logger.warning("Telegram user webhook setup failed: HTTP %s", response.status_code)
-    except requests.RequestException as exc:
-        app.logger.warning("Telegram user webhook setup failed: %s", exc)
+        result = response.json() if response.content else {}
+        if response.ok and result.get("ok"):
+            app.logger.info("Telegram user webhook configured: %s", webhook_url)
+        else:
+            description = result.get("description", "no response description")
+            app.logger.error("Telegram user webhook setup failed: HTTP %s: %s", response.status_code, description)
+    except (requests.RequestException, ValueError) as exc:
+        app.logger.exception("Telegram user webhook setup failed: %s", exc)
 
 
 def send_telegram_notification(session_id, message_text, image_data=None):
