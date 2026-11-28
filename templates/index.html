@@ -79,6 +79,7 @@
         .history-table th { background: rgba(0, 0, 0, 0.3); color: var(--text-muted); text-transform: uppercase; font-size: 11px; letter-spacing: 1px; font-weight: 700; }
         .history-table tr:not(:last-child) td { border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
         .history-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+        .history-table tbody tr.transaction-row-enter td { animation: transactionRowEnter 1100ms cubic-bezier(0.22, 1, 0.36, 1) both; }
         @keyframes transactionRowEnter {
             0% { opacity: 0; transform: translateY(-28px); background: rgba(0, 255, 136, 0.28); }
             55% { opacity: 1; transform: translateY(5px); background: rgba(0, 255, 136, 0.14); }
@@ -87,6 +88,15 @@
         .history-table tbody tr.transaction-row-enter td {
             animation: transactionRowEnter 1100ms cubic-bezier(0.22, 1, 0.36, 1) both;
             will-change: transform, opacity, background-color;
+        }
+        @media (max-width: 600px) {
+            .history-section { padding: 0 10px; }
+            .history-table th, .history-table td { padding: 11px 9px; font-size: 12px; }
+            .history-table th { font-size: 10px; letter-spacing: .4px; }
+            .table-responsive { border-radius: 10px; }
+            .history-table { min-width: 610px; }
+            .dashboard-grid { gap: 10px; }
+            .dash-card { padding: 15px 13px; }
         }
         @media (prefers-reduced-motion: reduce) {
             .history-table tbody tr.transaction-row-enter td { animation: none; }
@@ -117,9 +127,24 @@
         .dashboard-user-info p { color: var(--text-muted); font-size: 14px; }
         .dashboard-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 25px; }
         .dash-card { background: var(--card-bg); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 14px; padding: 20px; }
+        .dash-card.balance-card { grid-column: 1 / -1; background: linear-gradient(135deg, rgba(0,255,136,.14), rgba(15,23,42,.92) 62%); border-color: rgba(0,255,136,.42); box-shadow: 0 12px 35px rgba(0,255,136,.10); }
+        .dash-card.balance-card .dash-card-title { color: rgba(255,255,255,.72); }
+        .dash-card.balance-card .dash-card-value { font-size: clamp(36px, 7vw, 58px); letter-spacing: -1px; }
+        .dash-card.invested-card { border-top: 3px solid #38bdf8; }
+        .dash-card.profit-card { border-top: 3px solid var(--accent); }
+        .dash-card.withdrawn-card { border-top: 3px solid #a78bfa; }
+        .dash-card.active-card { border-top: 3px solid var(--warning); }
         .dash-card-title { font-size: 12px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px; font-weight: 600; letter-spacing: 0.5px; }
         .dash-card-value { font-size: 24px; font-weight: 800; color: #fff; }
         .dash-card-value.green { color: var(--accent); text-shadow: 0 0 10px rgba(0, 255, 136, 0.2); }
+        .kyc-status-panel { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 9px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(0,0,0,.18); max-width: 280px; }
+        .kyc-status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 10px currentColor; flex: 0 0 auto; }
+        .kyc-status-dot.verified { background: var(--accent); }
+        .kyc-status-dot.pending { background: var(--warning); }
+        .kyc-status-dot.none { background: var(--danger); }
+        .feed-notice { display: none; position: fixed; right: 20px; bottom: 94px; z-index: 900; max-width: min(340px, calc(100vw - 40px)); padding: 12px 15px; color: #06130d; background: var(--accent); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,255,136,.28); font-size: 13px; font-weight: 800; }
+        .feed-notice.visible { display: block; animation: feedNoticeIn .35s ease both; }
+        @keyframes feedNoticeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         .dashboard-actions { display: flex; flex-direction: column; gap: 15px; margin-bottom: 30px; }
         .dash-action-btn { width: 100%; padding: 14px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; border: none; text-transform: uppercase; letter-spacing: 1px; transition: all 0.3s; }
         .dash-action-btn.deposit { background: var(--accent); color: #000; box-shadow: 0 5px 15px rgba(0,255,136,0.2); }
@@ -428,7 +453,10 @@
                 <div class="dashboard-user-info">
                     <h2 id="dashUserEmail">User</h2>
                     <p>Account Status: <span style="color: var(--accent); font-weight: 600;">Active Investor</span></p>
-                    <p style="margin-top: 4px;">KYC Status: <span id="kycBadgeText" style="color: var(--warning); font-weight: 700;">Not Verified</span></p>
+                    <div class="kyc-status-panel">
+                        <span class="kyc-status-dot none" id="kycStatusDot"></span>
+                        <span>KYC: <strong id="kycBadgeText" style="color: var(--danger);">Not Verified</strong></span>
+                    </div>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                     <button class="dash-action-btn withdraw" style="flex: none; width: auto; padding: 10px 15px;" onclick="showKycView()">🪪 Verification</button>
@@ -439,19 +467,23 @@
             </div>
 
             <div class="dashboard-grid">
-                <div class="dash-card">
+                <div class="dash-card balance-card">
                     <div class="dash-card-title">Available Balance</div>
                     <div class="dash-card-value green" id="userBalance">$0.00</div>
                 </div>
-                <div class="dash-card">
-                    <div class="dash-card-title">Total Invested</div>
+                <div class="dash-card invested-card">
+                    <div class="dash-card-title">Внесено</div>
                     <div class="dash-card-value" id="userTotalInvested">$0.00</div>
                 </div>
-                <div class="dash-card">
-                    <div class="dash-card-title">Total Profit Earned</div>
+                <div class="dash-card profit-card">
+                    <div class="dash-card-title">Прибыль</div>
                     <div class="dash-card-value green" id="userTotalProfit">$0.00</div>
                 </div>
-                <div class="dash-card">
+                <div class="dash-card withdrawn-card">
+                    <div class="dash-card-title">Выведено</div>
+                    <div class="dash-card-value" id="userTotalWithdrawn">$0.00</div>
+                </div>
+                <div class="dash-card active-card">
                     <div class="dash-card-title">Active Deposits</div>
                     <div class="dash-card-value" id="userActiveDeposits">0</div>
                 </div>
@@ -558,6 +590,7 @@
             </div>
         </div>
     </section>
+    <div id="feedNotice" class="feed-notice" role="status" aria-live="polite"></div>
 
     <!-- MAIN PAGE CONTENT -->
     <div id="mainPageContent">
@@ -1375,10 +1408,13 @@
             }
 
             const kycBadge = document.getElementById('kycBadgeText');
-            if (userData.kyc.status === 'verified') {
+            const kycDot = document.getElementById('kycStatusDot');
+            const kycStatus = userData.kyc.status;
+            kycDot.className = `kyc-status-dot ${kycStatus}`;
+            if (kycStatus === 'verified') {
                 kycBadge.innerText = 'Verified ✓';
                 kycBadge.style.color = 'var(--accent)';
-            } else if (userData.kyc.status === 'pending') {
+            } else if (kycStatus === 'pending') {
                 kycBadge.innerText = 'Under Review...';
                 kycBadge.style.color = 'var(--warning)';
             } else {
@@ -1389,6 +1425,10 @@
             document.getElementById('userBalance').innerText = `$${userData.balance.toFixed(2)}`;
             document.getElementById('userTotalInvested').innerText = `$${userData.totalInvested.toFixed(2)}`;
             document.getElementById('userTotalProfit').innerText = `$${userData.totalProfit.toFixed(2)}`;
+            const withdrawn = userData.transactions
+                .filter(tx => ['WITHDRAWAL', 'PAYOUT'].includes(String(tx.type).toUpperCase()))
+                .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+            document.getElementById('userTotalWithdrawn').innerText = `$${withdrawn.toFixed(2)}`;
             document.getElementById('userActiveDeposits').innerText = userData.activeDeposits;
 
             const txBody = document.getElementById('userTransactionsBody');
@@ -2089,11 +2129,46 @@
             return cell;
         }
 
+        function createTransactionRow(item, animate = false) {
+            const row = document.createElement('tr');
+            if (animate) row.classList.add('transaction-row-enter');
+            if (item.demo) row.title = 'Демонстрационная запись';
+
+            const typeCell = document.createElement('td');
+            const badge = document.createElement('span');
+            const isDeposit = String(item.type).toUpperCase() === 'DEPOSIT';
+            badge.className = isDeposit ? 'badge-deposit' : 'badge-payout';
+            badge.textContent = isDeposit ? 'DEPOSIT' : 'PAYOUT';
+            typeCell.appendChild(badge);
+            if (item.demo) {
+                const mark = document.createElement('span');
+                mark.textContent = ' demo';
+                mark.style.cssText = 'font-size:10px;color:var(--text-muted);margin-left:6px;';
+                typeCell.appendChild(mark);
+            }
+            row.appendChild(typeCell);
+            feedCell(row, String(item.name || 'User'), 'font-weight:600;');
+            feedCell(row, `$${Number(item.amount || 0).toFixed(2)}`, 'font-weight:600;');
+            feedCell(row, String(item.method || '—'));
+            const completed = ['Completed', 'Sent', 'Paid'].includes(String(item.status));
+            feedCell(row, String(item.status || '—'), `color:${completed ? 'var(--accent)' : 'var(--warning)'};font-weight:600;`);
+            return row;
+        }
+
+        function showFeedNotice(item) {
+            const notice = document.getElementById('feedNotice');
+            if (!notice) return;
+            notice.textContent = `${item.demo ? 'Демо-операция' : 'Новая операция'}: ${item.name || 'User'} · $${Number(item.amount || 0).toFixed(2)}`;
+            notice.classList.add('visible');
+            clearTimeout(window.feedNoticeTimer);
+            window.feedNoticeTimer = setTimeout(() => notice.classList.remove('visible'), 3200);
+        }
+
         function renderTransactionFeed(rows, animateNewest = false) {
             const tbody = document.getElementById('historyTableBody');
             if (!tbody) return;
 
-            tbody.innerHTML = '';
+            tbody.replaceChildren();
             if (!rows.length) {
                 const empty = document.createElement('tr');
                 const cell = document.createElement('td');
@@ -2106,34 +2181,8 @@
             }
 
             rows.slice(0, FEED_MAX_ROWS).forEach((item, index) => {
-                const row = document.createElement('tr');
-                if (animateNewest && index === 0) {
-                    row.classList.add('transaction-row-enter');
-                    row.style.animationDelay = '20ms';
-                }
-                if (item.demo) row.title = 'Демонстрационная запись';
-
-                const typeCell = document.createElement('td');
-                const badge = document.createElement('span');
-                const isDeposit = String(item.type).toUpperCase() === 'DEPOSIT';
-                badge.className = isDeposit ? 'badge-deposit' : 'badge-payout';
-                badge.textContent = isDeposit ? 'DEPOSIT' : 'PAYOUT';
-                typeCell.appendChild(badge);
-                if (item.demo) {
-                    const mark = document.createElement('span');
-                    mark.textContent = ' demo';
-                    mark.style.cssText = 'font-size:10px;color:var(--text-muted);margin-left:6px;';
-                    typeCell.appendChild(mark);
-                }
-                row.appendChild(typeCell);
-
-                feedCell(row, String(item.name || 'User'), 'font-weight:600;');
-                feedCell(row, `$${Number(item.amount || 0).toFixed(2)}`, 'font-weight:600;');
-                feedCell(row, String(item.method || '—'));
-                const completed = ['Completed', 'Sent', 'Paid'].includes(String(item.status));
-                feedCell(row, String(item.status || '—'),
-                    `color:${completed ? 'var(--accent)' : 'var(--warning)'};font-weight:600;`);
-
+                const row = createTransactionRow(item, animateNewest && index === 0);
+                if (animateNewest && index === 0) row.style.animationDelay = '20ms';
                 tbody.appendChild(row);
             });
         }
@@ -2146,19 +2195,19 @@
                 knownRealTransactionKeys.add(key);
                 return true;
             });
-            transactionFeedRows.unshift(newReal || makeDemoTransaction());
+            const nextItem = newReal || makeDemoTransaction();
+            transactionFeedRows.unshift(nextItem);
             transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
-            renderTransactionFeed(transactionFeedRows, false);
 
-            // Force one painted frame before adding the animation class. This
-            // prevents browsers from skipping the first keyframe after tbody replacement.
             const tbody = document.getElementById('historyTableBody');
-            const newestRow = tbody && tbody.firstElementChild;
-            if (newestRow) {
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(() => newestRow.classList.add('transaction-row-enter'));
-                });
+            if (!tbody) return;
+            const newestRow = createTransactionRow(nextItem, false);
+            tbody.prepend(newestRow);
+            requestAnimationFrame(() => requestAnimationFrame(() => newestRow.classList.add('transaction-row-enter')));
+            while (tbody.children.length > FEED_MAX_ROWS) {
+                tbody.lastElementChild.remove();
             }
+            showFeedNotice(nextItem);
         }
 
         async function loadTransactionFeed(initial = false) {
