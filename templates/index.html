@@ -432,80 +432,81 @@
             .plan-card.featured { transform: scale(1.05); }
         }
 
-        /* DARK PREMIUM THEME: restrained graphite, champagne gold and forest green */
+        /* CALM BLUE-PURPLE GRADIENT THEME */
         :root {
-            --bg-color: #11120f;
-            --bg-deep: #080907;
-            --card-bg: rgba(28, 29, 24, .96);
-            --card-solid: #1c1d18;
-            --accent: #c9a45c;
-            --accent-cyan: #e2c47c;
-            --accent-purple: #6f8b68;
-            --accent-glow: rgba(201, 164, 92, .18);
-            --text-main: #f4f0e7;
-            --text-muted: #a8a397;
-            --danger: #d47768;
-            --warning: #d6b36a;
+            --bg-color: #171a38;
+            --bg-deep: #090d22;
+            --card-bg: rgba(24, 31, 68, .94);
+            --card-solid: #1a2148;
+            --accent: #8f9cff;
+            --accent-cyan: #79c8f2;
+            --accent-purple: #b39cff;
+            --accent-glow: rgba(143, 156, 255, .2);
+            --text-main: #f5f7ff;
+            --text-muted: #aeb8d5;
+            --danger: #ff8297;
+            --warning: #f1c879;
         }
-        html { background: #080907; }
+        html { background: #090d22; }
         body {
-            background: radial-gradient(circle at 50% -15%, rgba(201,164,92,.10), transparent 38%),
-                        linear-gradient(145deg, #080907 0%, #11120f 52%, #0b0d0a 100%);
+            background: radial-gradient(circle at 10% 0%, rgba(121,200,242,.14), transparent 34%),
+                        radial-gradient(circle at 90% 18%, rgba(179,156,255,.16), transparent 36%),
+                        linear-gradient(135deg, #090d22 0%, #151b3c 54%, #211b48 100%);
         }
         body::before { opacity: .12; background-size: 64px 64px; }
-        header { background: rgba(8, 9, 7, .92); border-bottom-color: rgba(201,164,92,.22); box-shadow: 0 10px 28px rgba(0,0,0,.28); }
-        .logo { letter-spacing: 2px; text-shadow: none; }
-        .logo span { color: var(--accent); text-shadow: 0 0 14px rgba(201,164,92,.18); }
+        header { background: rgba(9, 13, 34, .88); border-bottom-color: rgba(143,156,255,.22); box-shadow: 0 10px 30px rgba(0,0,0,.24); }
+        .logo { letter-spacing: 2px; text-shadow: 0 0 18px rgba(121,200,242,.12); }
+        .logo span { color: var(--accent-cyan); text-shadow: 0 0 14px rgba(121,200,242,.2); }
         .auth-btn, .dashboard-nav-btn, .admin-nav-btn, .dash-action-btn, .btn, .pay-btn,
-        .chat-action-btn-yes, .chat-action-btn-human, .close-ticket-btn { border-radius: 8px; }
-        .auth-btn.login { border-color: rgba(201,164,92,.35); background: rgba(255,255,255,.02); }
-        .auth-btn.login:hover { background: rgba(201,164,92,.08); border-color: var(--accent); }
-        .auth-btn.register, .btn, .dash-action-btn.deposit { background: linear-gradient(135deg, #d9b873, #b68d45); color: #18130a; border-color: #d9b873; box-shadow: 0 5px 16px rgba(201,164,92,.12); }
-        .auth-btn.register:hover, .btn:hover, .dash-action-btn.deposit:hover { box-shadow: 0 10px 24px rgba(201,164,92,.2); }
-        .user-profile { background: rgba(255,255,255,.035); border-color: rgba(201,164,92,.24); }
-        .profile-avatar { background: linear-gradient(135deg, #d9b873, #78916b); }
-        .dashboard-nav-btn { background: rgba(111,139,104,.14); color: #b8cfad; border-color: rgba(111,139,104,.65); }
-        .hero { background: radial-gradient(ellipse at 50% 0%, rgba(201,164,92,.12), transparent 46%); }
-        .hero h1 { background: linear-gradient(105deg, #fffaf0 15%, #d8c69f 55%, #a79c80 95%); -webkit-background-clip: text; text-shadow: none; }
-        .hero h1 span { background: linear-gradient(45deg, #efd18a, #a7bd91); -webkit-background-clip: text; text-shadow: none; }
-        .stat-card { background: linear-gradient(145deg, rgba(35,35,29,.98), rgba(21,22,18,.98)); border-color: rgba(201,164,92,.2); box-shadow: 0 12px 30px rgba(0,0,0,.24); }
-        .stat-card:hover { border-color: rgba(201,164,92,.6); box-shadow: 0 16px 34px rgba(0,0,0,.34); }
-        .stat-value.glow, .accent-text, .plan-range { color: #d7b76f; text-shadow: none; }
+        .chat-action-btn-yes, .chat-action-btn-human, .close-ticket-btn { border-radius: 9px; }
+        .auth-btn.login { border-color: rgba(143,156,255,.38); background: rgba(22,30,68,.46); }
+        .auth-btn.login:hover { background: rgba(143,156,255,.12); border-color: var(--accent); }
+        .auth-btn.register, .btn, .dash-action-btn.deposit { background: linear-gradient(110deg, #8796ff, #74c6ed); color: #071126; border-color: transparent; box-shadow: 0 6px 18px rgba(121,200,242,.16); }
+        .auth-btn.register:hover, .btn:hover, .dash-action-btn.deposit:hover { box-shadow: 0 11px 26px rgba(121,200,242,.25); }
+        .user-profile { background: rgba(24,31,68,.78); border-color: rgba(143,156,255,.3); }
+        .profile-avatar { background: linear-gradient(135deg, #8f9cff, #79c8f2); }
+        .dashboard-nav-btn { background: rgba(143,156,255,.12); color: #bfc8ff; border-color: rgba(143,156,255,.62); }
+        .hero { background: radial-gradient(ellipse at 50% 0%, rgba(121,200,242,.14), transparent 44%), radial-gradient(ellipse at 75% 12%, rgba(179,156,255,.12), transparent 30%); }
+        .hero h1 { background: linear-gradient(105deg, #ffffff 15%, #ccd4ff 56%, #9cdbf7 96%); -webkit-background-clip: text; text-shadow: 0 10px 28px rgba(121,200,242,.1); }
+        .hero h1 span { background: linear-gradient(45deg, #a6b0ff, #78d0f4); -webkit-background-clip: text; text-shadow: none; }
+        .stat-card { background: linear-gradient(145deg, rgba(29,39,83,.96), rgba(17,24,57,.96)); border-color: rgba(143,156,255,.22); box-shadow: 0 12px 30px rgba(0,0,0,.22); }
+        .stat-card:hover { border-color: rgba(121,200,242,.58); box-shadow: 0 16px 36px rgba(50,94,174,.18); }
+        .stat-value.glow, .accent-text, .plan-range { color: #9ed7f4; text-shadow: 0 0 14px rgba(121,200,242,.2); }
         .vision-card, .plan-card, .dashboard-header, .dash-card, .modal, .admin-section, #chat-window, .table-responsive {
-            background: linear-gradient(145deg, rgba(31,32,27,.98), rgba(19,20,17,.98));
-            border-color: rgba(201,164,92,.18); box-shadow: 0 16px 38px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.035);
+            background: linear-gradient(145deg, rgba(29,39,83,.97), rgba(16,23,54,.97));
+            border-color: rgba(143,156,255,.2); box-shadow: 0 17px 40px rgba(0,0,0,.26), inset 0 1px 0 rgba(255,255,255,.035);
         }
-        .vision-card:hover, .plan-card:hover, .dash-card:hover { border-color: rgba(201,164,92,.55); box-shadow: 0 20px 42px rgba(0,0,0,.38); }
-        .vision-card:hover::after { border-color: rgba(201,164,92,.45); box-shadow: inset 0 0 18px rgba(201,164,92,.06); }
-        .vision-footer { background: rgba(111,139,104,.08); border-color: rgba(111,139,104,.35); }
-        .section-title, .vision-header h2 { text-shadow: none; }
-        .plan-card.featured { border-color: rgba(201,164,92,.72); background: linear-gradient(145deg, rgba(48,43,31,.98), rgba(23,23,18,.98)); box-shadow: 0 16px 38px rgba(201,164,92,.1); }
-        .plan-card.featured::before { background: #c9a45c; box-shadow: none; }
-        .plan-features li { border-bottom-color: rgba(255,255,255,.08); }
+        .vision-card:hover, .plan-card:hover, .dash-card:hover { border-color: rgba(121,200,242,.52); box-shadow: 0 20px 44px rgba(36,72,147,.22); }
+        .vision-card:hover::after { border-color: rgba(121,200,242,.48); box-shadow: inset 0 0 20px rgba(121,200,242,.07); }
+        .vision-footer { background: linear-gradient(110deg, rgba(121,200,242,.08), rgba(179,156,255,.09)); border-color: rgba(121,200,242,.28); }
+        .section-title, .vision-header h2 { text-shadow: 0 8px 26px rgba(121,200,242,.1); }
+        .plan-card.featured { border-color: rgba(143,156,255,.72); background: linear-gradient(145deg, rgba(43,48,103,.98), rgba(20,27,62,.98)); box-shadow: 0 17px 42px rgba(91,90,185,.2); }
+        .plan-card.featured::before { background: linear-gradient(110deg, #9ca7ff, #78c8ef); box-shadow: none; }
+        .plan-features li { border-bottom-color: rgba(143,156,255,.13); }
         .table-responsive { overflow: hidden; }
-        .history-table th { background: #22231d; color: #c9b98e; }
-        .history-table tr:not(:last-child) td { border-bottom-color: rgba(255,255,255,.07); }
-        .history-table tbody tr:hover td { background: rgba(201,164,92,.06); }
-        .badge-deposit { color: #d9e4d1; background: rgba(111,139,104,.26); }
-        .badge-payout { color: #ead7a8; background: rgba(201,164,92,.18); }
-        .dash-card.balance-card { background: linear-gradient(135deg, rgba(111,139,104,.2), rgba(30,31,25,.98) 68%); border-color: rgba(111,139,104,.56); box-shadow: 0 12px 35px rgba(0,0,0,.28); }
-        .dash-card.invested-card { background: linear-gradient(145deg, rgba(30,39,31,.98), rgba(20,23,19,.98)); }
-        .dash-card.profit-card { background: linear-gradient(145deg, rgba(31,46,32,.98), rgba(20,25,20,.98)); }
-        .dash-card.withdrawn-card { background: linear-gradient(145deg, rgba(47,40,28,.98), rgba(25,24,19,.98)); }
-        .dash-card.active-card { background: linear-gradient(145deg, rgba(51,45,29,.98), rgba(27,25,19,.98)); }
-        .kyc-status-panel { background: rgba(0,0,0,.22); border-color: rgba(201,164,92,.24); }
-        .feed-notice { background: #c9a45c; color: #171108; box-shadow: 0 10px 24px rgba(201,164,92,.18); }
-        .modal-overlay { background: rgba(0,0,0,.86); }
-        .amount-input-group input, .amount-input-group select, .chat-controls input[type="text"] { background: rgba(0,0,0,.28); border-color: rgba(201,164,92,.22); }
-        .amount-input-group input:focus, .amount-input-group select:focus, .chat-controls input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(201,164,92,.08); }
-        .pay-btn { background: rgba(255,255,255,.035); border-color: rgba(201,164,92,.2); }
-        .pay-btn:hover { border-color: var(--accent); background: rgba(201,164,92,.08); }
-        #chat-button { background: linear-gradient(135deg, #d9b873, #78916b); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-        #chat-button:hover { box-shadow: 0 0 22px rgba(201,164,92,.28); }
-        .chat-header { background: rgba(111,139,104,.18); }
-        .chat-body { background: #10120e; }
-        .chat-msg.admin, .chat-msg.support, .chat-action-btn-human { background: #272a22; border-color: rgba(255,255,255,.08); }
-        footer { border-top-color: rgba(201,164,92,.16); }
+        .history-table th { background: linear-gradient(90deg, rgba(40,53,111,.88), rgba(28,38,85,.88)); color: #c8d0ff; }
+        .history-table tr:not(:last-child) td { border-bottom-color: rgba(143,156,255,.1); }
+        .history-table tbody tr:hover td { background: rgba(121,200,242,.07); }
+        .badge-deposit { color: #bcefdc; background: rgba(82,181,135,.2); }
+        .badge-payout { color: #b9e5fb; background: rgba(121,200,242,.14); }
+        .dash-card.balance-card { background: radial-gradient(circle at 85% 18%, rgba(121,200,242,.2), transparent 34%), linear-gradient(135deg, rgba(82,181,135,.16), rgba(26,35,78,.98) 68%); border-color: rgba(82,181,135,.5); box-shadow: 0 12px 35px rgba(0,0,0,.24); }
+        .dash-card.invested-card { background: linear-gradient(145deg, rgba(25,53,91,.98), rgba(17,27,61,.98)); }
+        .dash-card.profit-card { background: linear-gradient(145deg, rgba(25,62,65,.98), rgba(17,29,62,.98)); }
+        .dash-card.withdrawn-card { background: linear-gradient(145deg, rgba(52,43,101,.98), rgba(21,28,65,.98)); }
+        .dash-card.active-card { background: linear-gradient(145deg, rgba(76,59,48,.96), rgba(28,31,70,.98)); }
+        .kyc-status-panel { background: rgba(7,12,35,.38); border-color: rgba(143,156,255,.28); }
+        .feed-notice { background: linear-gradient(110deg, #8f9cff, #79c8f2); color: #071126; box-shadow: 0 10px 24px rgba(121,200,242,.2); }
+        .modal-overlay { background: rgba(4,7,24,.84); }
+        .amount-input-group input, .amount-input-group select, .chat-controls input[type="text"] { background: rgba(7,12,35,.56); border-color: rgba(143,156,255,.25); }
+        .amount-input-group input:focus, .amount-input-group select:focus, .chat-controls input[type="text"]:focus { border-color: var(--accent-cyan); box-shadow: 0 0 0 3px rgba(121,200,242,.1); }
+        .pay-btn { background: rgba(24,34,75,.7); border-color: rgba(143,156,255,.24); }
+        .pay-btn:hover { border-color: var(--accent-cyan); background: rgba(121,200,242,.1); }
+        #chat-button { background: linear-gradient(135deg, #8f9cff, #79c8f2); box-shadow: 0 8px 26px rgba(51,86,163,.28); }
+        #chat-button:hover { box-shadow: 0 0 28px rgba(121,200,242,.42); }
+        .chat-header { background: linear-gradient(110deg, rgba(143,156,255,.18), rgba(121,200,242,.14)); }
+        .chat-body { background: linear-gradient(180deg, #0c1230, #121a3d); }
+        .chat-msg.admin, .chat-msg.support, .chat-action-btn-human { background: #27345f; border-color: rgba(143,156,255,.18); }
+        footer { border-top-color: rgba(143,156,255,.16); }
 
         @media (max-width: 600px) {
             header { padding: 12px 3%; }
