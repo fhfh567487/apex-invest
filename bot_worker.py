@@ -90,7 +90,11 @@ def format_balance_message(email, user_data):
     return "\n".join(lines)
 
 def main_keyboard():
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    kb = types.ReplyKeyboardMarkup(
+        resize_keyboard=True,
+        one_time_keyboard=False,
+        is_persistent=True,
+    )
     kb.row("💰 Баланс", "📈 Заработок")
     kb.row("👤 Профиль", "📜 История")
     kb.row("🪪 KYC", "💸 Вывод средств")
@@ -179,6 +183,11 @@ def handle_start(message):
         return
 
     bot.reply_to(message, "👋 Добро пожаловать в Apex Invest Bot!\n\nПривяжите аккаунт, чтобы смотреть баланс.", reply_markup=main_keyboard())
+
+@bot.message_handler(commands=["menu", "buttons"])
+def handle_menu(message):
+    bot.send_message(message.chat.id, "📋 Меню восстановлено. Выберите действие:", reply_markup=main_keyboard())
+
 
 @bot.message_handler(commands=["balance", "bal"])
 @bot.message_handler(func=lambda m: m.text in ("💰 Баланс", "Баланс"))
