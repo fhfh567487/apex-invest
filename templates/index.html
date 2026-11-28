@@ -80,12 +80,13 @@
         .history-table tr:not(:last-child) td { border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
         .history-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
         @keyframes transactionRowEnter {
-            0% { opacity: 0; transform: translateY(-14px); background: rgba(0, 255, 136, 0.16); }
-            60% { opacity: 1; transform: translateY(3px); background: rgba(0, 255, 136, 0.08); }
+            0% { opacity: 0; transform: translateY(-28px); background: rgba(0, 255, 136, 0.28); }
+            55% { opacity: 1; transform: translateY(5px); background: rgba(0, 255, 136, 0.14); }
             100% { opacity: 1; transform: translateY(0); background: transparent; }
         }
         .history-table tbody tr.transaction-row-enter td {
-            animation: transactionRowEnter 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation: transactionRowEnter 1100ms cubic-bezier(0.22, 1, 0.36, 1) both;
+            will-change: transform, opacity, background-color;
         }
         @media (prefers-reduced-motion: reduce) {
             .history-table tbody tr.transaction-row-enter td { animation: none; }
@@ -2042,7 +2043,10 @@
 
             rows.slice(0, FEED_MAX_ROWS).forEach((item, index) => {
                 const row = document.createElement('tr');
-                if (animateNewest && index === 0) row.classList.add('transaction-row-enter');
+                if (animateNewest && index === 0) {
+                    row.classList.add('transaction-row-enter');
+                    row.style.animationDelay = '20ms';
+                }
                 if (item.demo) row.title = 'Демонстрационная запись';
 
                 const typeCell = document.createElement('td');
@@ -2080,7 +2084,17 @@
             });
             transactionFeedRows.unshift(newReal || makeDemoTransaction());
             transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
-            renderTransactionFeed(transactionFeedRows, true);
+            renderTransactionFeed(transactionFeedRows, false);
+
+            // Force one painted frame before adding the animation class. This
+            // prevents browsers from skipping the first keyframe after tbody replacement.
+            const tbody = document.getElementById('historyTableBody');
+            const newestRow = tbody && tbody.firstElementChild;
+            if (newestRow) {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => newestRow.classList.add('transaction-row-enter'));
+                });
+            }
         }
 
         async function loadTransactionFeed(initial = false) {
