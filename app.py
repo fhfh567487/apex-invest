@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 
 import requests
 from flask import Flask, jsonify, render_template, request, session
@@ -200,6 +201,22 @@ def login():
 def logout():
     session.clear()
     return jsonify({"success": True})
+
+
+@app.post("/api/telegram/link-token")
+def create_telegram_link_token():
+    email, error = require_login()
+    if error:
+        return error
+    # Short-lived, one-time, high-entropy token; only the opaque token enters Telegram.
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    try:
+        db.issue_telegram_link_token(email, token, expires_at)
+    except Exception:
+        app.logger.exception("Unable to issue Telegram link token")
+        return jsonify({"success": False, "message": "Unable to create Telegram link token"}), 503
+    return jsonify({"success": True, "token": token, "expires_in": 600})
 
 
 @app.post("/api/auth/password")

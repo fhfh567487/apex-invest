@@ -20,8 +20,10 @@ CREATE TABLE IF NOT EXISTS tradepiramid (
 CREATE TABLE IF NOT EXISTS telegram_users (
     username TEXT PRIMARY KEY REFERENCES tradepiramid(username) ON DELETE CASCADE,
     telegram_chat_id TEXT UNIQUE,
-    auth_token TEXT UNIQUE
+    auth_token TEXT UNIQUE,
+    auth_token_expires_at TIMESTAMPTZ
 );
+ALTER TABLE telegram_users ADD COLUMN IF NOT EXISTS auth_token_expires_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS link_states (
     chat_id TEXT PRIMARY KEY,
     step TEXT NOT NULL,
@@ -37,6 +39,26 @@ CREATE TABLE IF NOT EXISTS support_messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS support_messages_session_idx ON support_messages (session_id, id);
+CREATE TABLE IF NOT EXISTS flow_states (
+    chat_id TEXT PRIMARY KEY,
+    flow TEXT NOT NULL,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS withdrawal_requests (
+    id BIGSERIAL PRIMARY KEY,
+    username TEXT NOT NULL REFERENCES tradepiramid(username) ON DELETE CASCADE,
+    chat_id TEXT NOT NULL,
+    amount NUMERIC(20, 8) NOT NULL CHECK (amount >= 0),
+    destination TEXT NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('USDT', 'BTC', 'Bank Card')),
+    status TEXT NOT NULL CHECK (status IN ('pending_confirmation', 'confirmed', 'cancelled', 'processing', 'paid', 'rejected')),
+    confirmation_token_hash TEXT UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS withdrawal_requests_user_idx ON withdrawal_requests (username, chat_id, created_at DESC);
 """
 
 
@@ -96,8 +118,43 @@ def get_user_by_chat_id(chat_id):
 
 
 def get_user_by_auth_token(token):
+    """Resolve an unexpired one-time web linking token."""
     with get_connection() as connection:
-        row = connection.execute("SELECT username FROM telegram_users WHERE auth_token = %s LIMIT 1", (token,)).fetchone()
+        row = connection.execute(
+            """SELECT username FROM telegram_users
+               WHERE auth_token = %s AND auth_token_expires_at IS NOT NULL
+                 AND auth_token_expires_at > NOW() LIMIT 1""",
+            (token,),
+        ).fetchone()
+        return {"username": row[0]} if row else None
+
+
+def issue_telegram_link_token(email, token, expires_at):
+    with get_connection() as connection:
+        row = connection.execute(
+            """INSERT INTO telegram_users (username, auth_token, auth_token_expires_at)
+               VALUES (%s, %s, %s)
+               ON CONFLICT (username) DO UPDATE SET auth_token = EXCLUDED.auth_token,
+                 auth_token_expires_at = EXCLUDED.auth_token_expires_at
+               RETURNING username""",
+            (email.strip().lower(), token, expires_at),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def consume_telegram_link_token(token, chat_id):
+    """Atomically consume a valid token and bind it to the requesting chat."""
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE telegram_users SET telegram_chat_id = %s,
+                      auth_token = NULL, auth_token_expires_at = NULL
+               WHERE auth_token = %s AND auth_token_expires_at IS NOT NULL
+                 AND auth_token_expires_at > NOW()
+               RETURNING username""",
+            (str(chat_id), token),
+        ).fetchone()
+        connection.commit()
         return {"username": row[0]} if row else None
 
 
@@ -195,6 +252,79 @@ def set_kyc_status(email, status):
         ).fetchone()
         connection.commit()
         return row
+
+
+def set_flow_state(chat_id, flow, payload=None):
+    with get_connection() as connection:
+        connection.execute(
+            """INSERT INTO flow_states (chat_id, flow, payload, updated_at) VALUES (%s, %s, %s::jsonb, NOW())
+               ON CONFLICT (chat_id) DO UPDATE SET flow = EXCLUDED.flow, payload = EXCLUDED.payload, updated_at = NOW()""",
+            (str(chat_id), flow, json.dumps(payload or {})),
+        )
+        connection.commit()
+
+
+def get_flow_state(chat_id):
+    with get_connection() as connection:
+        row = connection.execute("SELECT chat_id, flow, payload FROM flow_states WHERE chat_id = %s", (str(chat_id),)).fetchone()
+        if not row:
+            return None
+        return {"chat_id": row[0], "flow": row[1], "payload": _json_value(row[2])}
+
+
+def clear_flow_state(chat_id):
+    with get_connection() as connection:
+        connection.execute("DELETE FROM flow_states WHERE chat_id = %s", (str(chat_id),))
+        connection.commit()
+
+
+def create_withdrawal_request(username, chat_id, amount, destination, method, token_hash, expires_at):
+    with get_connection() as connection:
+        row = connection.execute(
+            """INSERT INTO withdrawal_requests
+               (username, chat_id, amount, destination, method, status, confirmation_token_hash, expires_at)
+               VALUES (%s, %s, %s, %s, %s, 'pending_confirmation', %s, %s)
+               RETURNING id, created_at, expires_at""",
+            (username.strip().lower(), str(chat_id), amount, destination, method, token_hash, expires_at),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def confirm_withdrawal_request(request_id, chat_id, token_hash):
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE withdrawal_requests SET status = 'confirmed', updated_at = NOW()
+               WHERE id = %s AND chat_id = %s AND confirmation_token_hash = %s
+                 AND status = 'pending_confirmation' AND expires_at > NOW()
+               RETURNING id, username, amount, destination, method""",
+            (request_id, str(chat_id), token_hash),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def cancel_withdrawal_request(request_id, chat_id, token_hash):
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE withdrawal_requests SET status = 'cancelled', updated_at = NOW()
+               WHERE id = %s AND chat_id = %s AND confirmation_token_hash = %s
+                 AND status = 'pending_confirmation' AND expires_at > NOW()
+               RETURNING id""",
+            (request_id, str(chat_id), token_hash),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def get_latest_withdrawal(username, chat_id):
+    with get_connection() as connection:
+        return connection.execute(
+            """SELECT id, amount, destination, method, status, created_at, expires_at
+               FROM withdrawal_requests WHERE username = %s AND chat_id = %s
+               ORDER BY created_at DESC LIMIT 1""",
+            (username.strip().lower(), str(chat_id)),
+        ).fetchone()
 
 
 fetch_user_data_from_supabase = fetch_user_data_from_neon

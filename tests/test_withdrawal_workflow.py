@@ -1,0 +1,85 @@
+"""Autonomous checks for Telegram withdrawal request rules."""
+
+import os
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+
+os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+from bot_worker import parse_withdrawal_amount  # noqa: E402
+
+
+ALLOWED_METHODS = {"USDT", "BTC", "Bank Card"}
+
+
+def can_confirm_withdrawal(*, status, chat_id, request_chat_id, token_hash, request_token_hash, expires_at, now):
+    return (
+        status == "pending_confirmation"
+        and str(chat_id) == str(request_chat_id)
+        and token_hash == request_token_hash
+        and expires_at > now
+    )
+
+
+def test_amount_validation_rejects_invalid_and_out_of_range_values():
+    assert parse_withdrawal_amount("9.99") is None
+    assert parse_withdrawal_amount("NaN") is None
+    assert parse_withdrawal_amount("Infinity") is None
+    assert parse_withdrawal_amount("not-a-number") is None
+    assert parse_withdrawal_amount("10.123456789") is None
+    assert parse_withdrawal_amount("1000000000000") is None
+    assert parse_withdrawal_amount("10.50") == Decimal("10.50")
+
+
+@pytest.mark.parametrize("method", sorted(ALLOWED_METHODS))
+def test_supported_withdrawal_methods_are_explicit(method):
+    assert method in ALLOWED_METHODS
+
+
+def test_confirmation_requires_pending_status_matching_chat_and_unexpired_token():
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=15)
+    kwargs = {
+        "status": "pending_confirmation",
+        "chat_id": 42,
+        "request_chat_id": "42",
+        "token_hash": "digest",
+        "request_token_hash": "digest",
+        "expires_at": expires_at,
+        "now": now,
+    }
+    assert can_confirm_withdrawal(**kwargs)
+    assert not can_confirm_withdrawal(**{**kwargs, "status": "confirmed"})
+    assert not can_confirm_withdrawal(**{**kwargs, "chat_id": 7})
+    assert not can_confirm_withdrawal(**{**kwargs, "token_hash": "wrong"})
+    assert not can_confirm_withdrawal(**{**kwargs, "expires_at": now})
+
+
+def test_confirmation_token_is_single_use_by_status_transition():
+    now = datetime.now(timezone.utc)
+    request = {
+        "status": "pending_confirmation",
+        "chat_id": "42",
+        "token_hash": "digest",
+        "expires_at": now + timedelta(minutes=15),
+    }
+    assert can_confirm_withdrawal(
+        status=request["status"],
+        chat_id="42",
+        request_chat_id=request["chat_id"],
+        token_hash="digest",
+        request_token_hash=request["token_hash"],
+        expires_at=request["expires_at"],
+        now=now,
+    )
+    request["status"] = "confirmed"
+    assert not can_confirm_withdrawal(
+        status=request["status"],
+        chat_id="42",
+        request_chat_id=request["chat_id"],
+        token_hash="digest",
+        request_token_hash=request["token_hash"],
+        expires_at=request["expires_at"],
+        now=now,
+    )

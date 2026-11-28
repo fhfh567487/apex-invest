@@ -1435,21 +1435,25 @@
             profileView.style.display = 'none';
         }
 
-        function openTelegramBot() {
-            const email = (currentUserEmail || '').trim().toLowerCase();
-            let startPayload = 'link';
-            if (email && email.indexOf('@') !== -1) {
-                try {
-                    const hex = Array.from(new TextEncoder().encode(email))
-                        .map(b => b.toString(16).padStart(2, '0'))
-                        .join('');
-                    startPayload = hex;
-                } catch (e) {
-                    startPayload = 'link';
+        async function openTelegramBot() {
+            try {
+                const response = await fetch('/api/telegram/link-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success || !result.token) {
+                    throw new Error(result.message || 'Unable to create a Telegram link');
+                }
+                const botUrl = 'https://t.me/Appexinvestet_bot?start=' + encodeURIComponent(result.token);
+                window.open(botUrl, '_blank', 'noopener');
+            } catch (error) {
+                if (typeof showCustomAlert === 'function') {
+                    showCustomAlert('Не удалось создать безопасную ссылку Telegram. Войдите в аккаунт и повторите попытку.', 'Ошибка');
+                } else {
+                    alert('Не удалось создать безопасную ссылку Telegram.');
                 }
             }
-            const botUrl = 'https://t.me/Appexinvestet_bot?start=' + startPayload;
-            window.open(botUrl, '_blank');
         }
 
         async function saveProfileData() {

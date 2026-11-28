@@ -1,6 +1,12 @@
+import hashlib
+import math
 import os
+import secrets
 import sys
 import time
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+
 import telebot
 from telebot import types
 from dotenv import load_dotenv
@@ -10,7 +16,11 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "Appexinvestet_bot")
-ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")
+ADMIN_CHAT_ID = str(os.getenv("ADMIN_CHAT_ID") or "").strip()
+
+# Legacy password-over-Telegram login flow is deprecated and intentionally not used by new buttons.
+# Keep only for existing deployments until migrated to web-auth token linking.
+DEPRECATED_LOGIN_FLOW = True
 
 # Конфигурация планов прибыли
 PLAN_CONFIGS = {
@@ -18,6 +28,21 @@ PLAN_CONFIGS = {
     "Pro": {"days": 10, "daily_pct": 0.25},
     "Master": {"days": 30, "daily_pct": 0.15},
 }
+MIN_WITHDRAWAL_AMOUNT = Decimal("10")
+MAX_WITHDRAWAL_AMOUNT = Decimal("999999999999.99999999")
+
+
+def parse_withdrawal_amount(value):
+    try:
+        amount = Decimal(str(value).strip())
+    except (ArithmeticError, ValueError, TypeError):
+        return None
+    if not amount.is_finite() or amount < MIN_WITHDRAWAL_AMOUNT or amount > MAX_WITHDRAWAL_AMOUNT:
+        return None
+    if amount.as_tuple().exponent < -8:
+        return None
+    return amount
+
 
 if not BOT_TOKEN:
     print("❌ TELEGRAM_BOT_TOKEN not set")
@@ -67,14 +92,45 @@ def format_balance_message(email, user_data):
 def main_keyboard():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("💰 Баланс", "📈 Заработок")
-    kb.row("🔗 Привязать аккаунт", "🚪 Отвязать")
+    kb.row("👤 Профиль", "📜 История")
+    kb.row("🪪 KYC", "💸 Вывод средств")
     kb.row("💬 Поддержка", "📖 Помощь")
+    kb.row("🔗 Привязать аккаунт", "🚪 Отвязать")
     return kb
 
 def cancel_keyboard():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("❌ Отмена")
     return kb
+
+
+def safe_admin_chat_id():
+    return ADMIN_CHAT_ID if ADMIN_CHAT_ID and ADMIN_CHAT_ID.lstrip("-").isdigit() else None
+
+
+def linked_user(chat_id):
+    try:
+        return db.get_user_by_chat_id(str(chat_id))
+    except Exception:
+        return None
+
+
+def require_linked(message):
+    user = linked_user(message.chat.id)
+    if not user:
+        bot.reply_to(message, "❌ Сначала привяжите аккаунт через веб-сайт.", reply_markup=main_keyboard())
+    return user
+
+
+def callback_keyboard(request_id, token):
+    kb = types.InlineKeyboardMarkup()
+    kb.row(types.InlineKeyboardButton("✅ Подтвердить", callback_data=f"wd:confirm:{request_id}:{token}"),
+           types.InlineKeyboardButton("❌ Отменить", callback_data=f"wd:cancel:{request_id}:{token}"))
+    return kb
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 def verify_login_neon(email, password):
     from werkzeug.security import check_password_hash
@@ -109,20 +165,18 @@ def handle_start(message):
     payload = args[1].strip() if len(args) > 1 else ""
 
     if payload:
-        payload_lower = payload.lower()
-        token_user = db.get_user_by_auth_token(payload)
-        if token_user:
-            email = token_user['username']
-            db.link_user_by_email(email, chat_id)
-            user_data = db.fetch_user_data_from_neon(email) or {}
-            bot.send_message(chat_id, f"✅ Аккаунт привязан!\n\nEmail: `{email}`", parse_mode="Markdown", reply_markup=main_keyboard())
-            bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
-            return
-
-        if payload_lower == "link":
-            db.set_link_state(chat_id, "email")
-            bot.reply_to(message, "📧 Введите email от аккаунта Apex Invest:", reply_markup=cancel_keyboard())
-            return
+        # Only opaque, short-lived web-issued tokens are accepted in /start payloads.
+        # Email/password payloads and the legacy `link` payload are never accepted.
+        if len(payload) <= 128:
+            token_user = db.consume_telegram_link_token(payload, chat_id)
+            if token_user:
+                email = token_user['username']
+                user_data = db.fetch_user_data_from_neon(email) or {}
+                bot.send_message(chat_id, f"✅ Аккаунт привязан!\n\nEmail: `{email}`", parse_mode="Markdown", reply_markup=main_keyboard())
+                bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
+                return
+        bot.reply_to(message, "❌ Ссылка привязки недействительна или истекла. Откройте сайт и создайте новую ссылку.", reply_markup=main_keyboard())
+        return
 
     bot.reply_to(message, "👋 Добро пожаловать в Apex Invest Bot!\n\nПривяжите аккаунт, чтобы смотреть баланс.", reply_markup=main_keyboard())
 
@@ -172,8 +226,9 @@ def handle_earnings(message):
 @bot.message_handler(commands=["link", "login"])
 @bot.message_handler(func=lambda m: m.text in ("🔗 Привязать аккаунт", "Привязать аккаунт"))
 def start_link(message):
-    db.set_link_state(message.chat.id, "email")
-    bot.reply_to(message, "📧 Введите email от аккаунта:", reply_markup=cancel_keyboard())
+    # Linking is initiated only from the authenticated website; never collect credentials in Telegram.
+    db.clear_link_state(message.chat.id)
+    bot.reply_to(message, "🔗 Для безопасной привязки откройте сайт, войдите в аккаунт и нажмите кнопку Telegram. Пароль в Telegram не запрашивается.", reply_markup=main_keyboard())
 
 @bot.message_handler(func=lambda m: m.text in ("❌ Отмена", "Отмена"))
 def cancel_link(message):
@@ -210,35 +265,57 @@ def handle_login_flow(message):
         bot.reply_to(message, "✅ Сообщение отправлено.", reply_markup=main_keyboard())
         return
 
-    if state["step"] == "email":
-        if "@" not in text:
-            bot.reply_to(message, "❌ Неверный email.", reply_markup=cancel_keyboard())
-            return
-        db.set_link_state(chat_id, "password", text.lower())
-        bot.reply_to(message, f"📧 Email: `{text}`\n\n🔐 Теперь введите пароль:", parse_mode="Markdown", reply_markup=cancel_keyboard())
-        return
-
-    if state["step"] == "password":
-        email = state.get("email", "")
+    if state["step"] in {"email", "password"}:
+        # Legacy password linking is disabled. Existing stale states cannot collect credentials.
         db.clear_link_state(chat_id)
-        bot.send_message(chat_id, "⏳ Проверяю...")
-
-        res = verify_login_neon(email, text)
-        if res.get("error"):
-            msg = "❌ Ошибка: Неверный email или пароль."
-            bot.send_message(chat_id, msg, reply_markup=main_keyboard())
-            return
-
-        db.link_user_by_email(email, chat_id)
-        user_data = res.get("user_data") or db.fetch_user_data_from_neon(email) or {}
-        bot.send_message(chat_id, f"✅ Аккаунт привязан!", reply_markup=main_keyboard())
-        bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
+        bot.send_message(chat_id, "🔗 Этот способ привязки устарел. Откройте сайт, войдите в аккаунт и нажмите кнопку Telegram.", reply_markup=main_keyboard())
+        return
 
 # --- Новая функция для ответов администратора ---
 
+@bot.callback_query_handler(func=lambda call: call.data.startswith("wd:"))
+def handle_withdrawal_callback(call):
+    try:
+        _, action, request_id, token = call.data.split(":", 3)
+        if action not in {"confirm", "cancel"} or not request_id.isdigit() or len(token) > 128:
+            raise ValueError("invalid callback")
+        token_digest = token_hash(token)
+        if action == "confirm":
+            row = db.confirm_withdrawal_request(int(request_id), call.message.chat.id, token_digest)
+            if row:
+                bot.answer_callback_query(call.id, "Заявка подтверждена")
+                bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
+                bot.send_message(call.message.chat.id, f"✅ Заявка #{row[0]} подтверждена. Выплата не производится автоматически.", reply_markup=main_keyboard())
+                admin_id = safe_admin_chat_id()
+                if admin_id:
+                    try: bot.send_message(admin_id, f"💸 Новая заявка #{row[0]}\nПользователь: {row[1]}\nСумма: {row[2]}\nМетод: {row[4]}\nРеквизит: {row[3]}\nСтатус: confirmed")
+                    except Exception: pass
+            else:
+                bot.answer_callback_query(call.id, "Заявка недействительна или истекла", show_alert=True)
+        else:
+            row = db.cancel_withdrawal_request(int(request_id), call.message.chat.id, token_digest)
+            bot.answer_callback_query(call.id, "Заявка отменена" if row else "Заявка недействительна или истекла", show_alert=not bool(row))
+            if row:
+                bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
+    except Exception:
+        try: bot.answer_callback_query(call.id, "Не удалось обработать заявку", show_alert=True)
+        except Exception: pass
+
+
+@bot.message_handler(commands=["withdrawal", "last_withdrawal"])
+def handle_latest_withdrawal(message):
+    user = require_linked(message)
+    if not user: return
+    row = db.get_latest_withdrawal(user["username"], message.chat.id)
+    if not row:
+        bot.reply_to(message, "Заявок на вывод пока нет.", reply_markup=main_keyboard())
+        return
+    bot.reply_to(message, f"💸 Последняя заявка #{row[0]}\nСумма: ${row[1]}\nМетод: {row[3]}\nСтатус: {row[4]}", reply_markup=main_keyboard())
+
+
 @bot.message_handler(commands=["reply"])
 def handle_admin_reply(message):
-    if message.chat.id != int(ADMIN_CHAT_ID) and str(message.chat.id) != str(ADMIN_CHAT_ID):
+    if not safe_admin_chat_id() or str(message.chat.id) != safe_admin_chat_id():
         return
 
     text = message.text
@@ -257,6 +334,120 @@ def handle_admin_reply(message):
     except Exception as e:
         bot.reply_to(message, f"❌ Ошибка: {e}")
 
+@bot.message_handler(func=lambda m: m.text in ("👤 Профиль", "Профиль"))
+def handle_profile(message):
+    user = require_linked(message)
+    if not user: return
+    data = db.fetch_user_data_from_neon(user["username"]) or {}
+    name = f"{data.get('firstName', '')} {data.get('lastName', '')}".strip() or "Не указано"
+    kyc = (data.get("kyc") or {}).get("status", "none")
+    bot.reply_to(message, f"👤 Профиль\nИмя: {name}\nEmail: {user['username']}\nKYC: {kyc}", reply_markup=main_keyboard())
+
+
+@bot.message_handler(func=lambda m: m.text in ("📜 История", "История"))
+def handle_history(message):
+    user = require_linked(message)
+    if not user: return
+    data = db.fetch_user_data_from_neon(user["username"]) or {}
+    transactions = data.get("transactions") if isinstance(data.get("transactions"), list) else []
+    lines = ["📜 Последние операции:"]
+    for tx in transactions[-10:][::-1]:
+        lines.append(f"• {tx.get('type', 'операция')}: ${float(tx.get('amount') or 0):.2f} ({tx.get('status', '—')})")
+    bot.reply_to(message, "\n".join(lines), reply_markup=main_keyboard())
+
+
+@bot.message_handler(func=lambda m: m.text in ("🪪 KYC", "KYC"))
+def handle_kyc(message):
+    user = require_linked(message)
+    if not user: return
+    data = db.fetch_user_data_from_neon(user["username"]) or {}
+    status = (data.get("kyc") or {}).get("status", "none")
+    bot.reply_to(message, f"🪪 KYC status: {status}", reply_markup=main_keyboard())
+
+
+@bot.message_handler(func=lambda m: m.text in ("📖 Помощь", "Помощь"))
+def handle_help(message):
+    bot.reply_to(message, "📖 Помощь\nВыберите действие на клавиатуре. Вывод требует подтверждённого KYC и ручной обработки оператором. Реальные выплаты бот не выполняет.", reply_markup=main_keyboard())
+
+
+@bot.message_handler(func=lambda m: m.text in ("💬 Поддержка", "Поддержка"))
+def handle_support_start(message):
+    if not require_linked(message): return
+    db.set_flow_state(message.chat.id, "support")
+    bot.reply_to(message, "💬 Напишите сообщение поддержки или нажмите ❌ Отмена.", reply_markup=cancel_keyboard())
+
+
+@bot.message_handler(func=lambda m: m.text in ("💸 Вывод средств", "Вывод средств"))
+def start_withdrawal(message):
+    user = require_linked(message)
+    if not user: return
+    data = db.fetch_user_data_from_neon(user["username"]) or {}
+    if (data.get("kyc") or {}).get("status") != "verified":
+        bot.reply_to(message, "❌ Для вывода необходим подтверждённый KYC.", reply_markup=main_keyboard())
+        return
+    db.set_flow_state(message.chat.id, "withdraw_amount", {"username": user["username"]})
+    bot.reply_to(message, "Введите сумму вывода (минимум $10):", reply_markup=cancel_keyboard())
+
+
+@bot.message_handler(func=lambda m: db.get_flow_state(m.chat.id) is not None)
+def handle_new_flows(message):
+    chat_id = str(message.chat.id)
+    state = db.get_flow_state(chat_id)
+    if not state: return
+    text = (message.text or "").strip()
+    if text in ("❌ Отмена", "Отмена", "/cancel"):
+        db.clear_flow_state(chat_id)
+        bot.reply_to(message, "Отменено.", reply_markup=main_keyboard())
+        return
+    if state["flow"] == "support":
+        db.clear_flow_state(chat_id)
+        admin_id = safe_admin_chat_id()
+        if admin_id:
+            try: bot.send_message(admin_id, f"💬 Support от {chat_id}: {text}")
+            except Exception: pass
+        bot.reply_to(message, "✅ Сообщение отправлено.", reply_markup=main_keyboard())
+        return
+    if state["flow"] == "withdraw_amount":
+        amount = parse_withdrawal_amount(text)
+        if amount is None:
+            bot.reply_to(message, "❌ Введите сумму от $10 до $999999999999.99999999, максимум 8 знаков после запятой.", reply_markup=cancel_keyboard())
+            return
+        user = linked_user(chat_id)
+        data = db.fetch_user_data_from_neon(user["username"]) if user else None
+        try: balance = Decimal(str((data or {}).get("balance", 0)))
+        except (InvalidOperation, ValueError): balance = Decimal("0")
+        if amount > balance:
+            bot.reply_to(message, "❌ Сумма превышает доступный баланс.", reply_markup=cancel_keyboard())
+            return
+        payload = {"username": user["username"], "amount": str(amount)}
+        db.set_flow_state(chat_id, "withdraw_destination", payload)
+        bot.reply_to(message, "Введите реквизит (до 256 символов):", reply_markup=cancel_keyboard())
+        return
+    if state["flow"] == "withdraw_destination":
+        if not text or len(text) > 256:
+            bot.reply_to(message, "❌ Реквизит должен содержать 1–256 символов.", reply_markup=cancel_keyboard())
+            return
+        payload = state["payload"]
+        db.set_flow_state(chat_id, "withdraw_method", {**payload, "destination": text})
+        kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+        kb.row("USDT", "BTC", "Bank Card")
+        kb.row("❌ Отмена")
+        bot.reply_to(message, "Выберите метод вывода:", reply_markup=kb)
+        return
+    if state["flow"] == "withdraw_method":
+        if text not in {"USDT", "BTC", "Bank Card"}:
+            bot.reply_to(message, "❌ Выберите USDT, BTC или Bank Card.", reply_markup=main_keyboard())
+            return
+        payload = state["payload"]
+        token = secrets.token_urlsafe(24)
+        expires = datetime.now(timezone.utc) + timedelta(minutes=15)
+        row = db.create_withdrawal_request(payload["username"], chat_id, Decimal(payload["amount"]), payload["destination"], text, token_hash(token), expires)
+        db.clear_flow_state(chat_id)
+        summary = f"💸 Заявка #{row[0]}\nСумма: ${payload['amount']}\nМетод: {text}\nРеквизит: {payload['destination']}\n\nПодтвердить заявку?"
+        bot.send_message(chat_id, summary, reply_markup=callback_keyboard(row[0], token))
+        return
+
+
 @bot.message_handler(func=lambda m: True)
 def handle_unknown(message):
     # Проверка на команду /reply в тексте, если вдруг handler не сработал
@@ -269,4 +460,10 @@ def handle_unknown(message):
 
 if __name__ == "__main__":
     print(f"🚀 Bot @{BOT_USERNAME} started in POLLING mode")
-    bot.infinity_polling()
+    # Keep polling alive across transient DB/Telegram/network errors.
+    while True:
+        try:
+            bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
+        except Exception as exc:
+            print(f"⚠️ Polling error (retrying): {exc}", file=sys.stderr)
+            time.sleep(5)
