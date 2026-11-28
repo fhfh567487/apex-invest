@@ -112,7 +112,8 @@ def login():
     if not rows:
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
 
-    stored_password = str(rows[0].get("password") or "")
+    # psycopg returns regular tuples: (username, password, user_data).
+    stored_password = str(rows[0][1] or "")
     valid = False
     is_hash = stored_password.startswith(("pbkdf2:", "scrypt:"))
     if is_hash:
