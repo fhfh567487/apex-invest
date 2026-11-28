@@ -495,7 +495,8 @@
 
                 <div class="amount-input-group">
                     <label>Document Photo / Scan:</label>
-                    <input type="file" id="kycFile" accept="image/*" style="padding: 10px; background: rgba(0,0,0,0.2);">
+                    <input type="file" id="kycFile" accept="image/*,.pdf,application/pdf" style="padding: 10px; background: rgba(0,0,0,0.2);">
+                    <small style="display: block; margin-top: 8px; color: var(--text-muted);">С телефона: JPG/PNG. С компьютера: JPG/PNG или PDF до 4 МБ.</small>
                 </div>
 
                 <div id="kycStatusBox" style="margin: 20px 0; font-size: 14px; font-weight: 600;"></div>
@@ -1277,6 +1278,26 @@
 
         // Phone photos are often 3-8 MB. Downscale them in the browser so the
         // request never hits the server payload limit (HTTP 413).
+        function readFileAsDataUrl(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = event => resolve(event.target.result);
+                reader.onerror = () => reject(new Error('Не удалось прочитать файл.'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Desktop users often have a scanned PDF; keep it as-is.
+        function prepareKycFile(file) {
+            if (!file) return Promise.reject(new Error('Файл не выбран.'));
+            if (file.size > 4 * 1024 * 1024) {
+                return Promise.reject(new Error('Файл больше 4 МБ. Уменьшите фото или сожмите PDF.'));
+            }
+            if (file.type === 'application/pdf') return readFileAsDataUrl(file);
+            if (file.type && file.type.startsWith('image/')) return compressImageFile(file);
+            return Promise.reject(new Error('Поддерживаются JPG, PNG и PDF.'));
+        }
+
         function compressImageFile(file) {
             return new Promise((resolve, reject) => {
                 if (!file || !file.type || !file.type.startsWith('image/')) {
@@ -1468,7 +1489,7 @@
             };
 
             if (fileInput.files && fileInput.files[0]) {
-                compressImageFile(fileInput.files[0])
+                prepareKycFile(fileInput.files[0])
                     .then(saveSubmission)
                     .catch(error => showCustomAlert(error.message, 'Ошибка файла'));
             } else {

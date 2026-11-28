@@ -153,18 +153,22 @@ def require_admin():
     return email, None
 
 
-def valid_image_data_url(value):
+def valid_document_data_url(value):
     if not value:
         return True
     if not isinstance(value, str) or len(value) > MAX_IMAGE_BYTES * 2:
         return False
-    match = re.fullmatch(r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\\s]+)", value)
+    match = re.fullmatch(r"data:(image/[a-zA-Z0-9.+-]+|application/pdf);base64,([A-Za-z0-9+/=\\s]+)", value)
     if not match:
         return False
     try:
         return len(base64.b64decode(match.group(2), validate=True)) <= MAX_IMAGE_BYTES
     except (ValueError, binascii.Error):
         return False
+
+
+# Backward-compatible name for callers that only accept images.
+valid_image_data_url = valid_document_data_url
 
 
 def chat_access_allowed(session_id):
