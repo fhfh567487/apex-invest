@@ -36,10 +36,14 @@ def test_admin_endpoints_require_a_session(client, path, expected_status):
     }
 
 
-def test_logout_and_password_routes_are_present_and_password_requires_login(client):
+def test_logout_password_and_telegram_routes_are_present(client):
     routes = {rule.rule for rule in app.url_map.iter_rules()}
     assert "/api/auth/logout" in routes
     assert "/api/auth/password" in routes
+    assert "/api/telegram/webhook" in routes
+
+    webhook = client.post("/api/telegram/webhook", json={})
+    assert webhook.status_code in {403, 503}
 
     logout = client.post("/api/auth/logout")
     assert logout.status_code == 200

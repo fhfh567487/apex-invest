@@ -1,5 +1,7 @@
 import base64
 import binascii
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -34,7 +36,12 @@ except Exception as exc:
 
 SUPPORT_BOT_TOKEN = os.getenv("SUPPORT_BOT_TOKEN")
 SUPPORT_ADMIN_CHAT_ID = os.getenv("SUPPORT_ADMIN_CHAT_ID")
+USER_BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
 USER_BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
+TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+TELEGRAM_PUBLIC_URL = (os.getenv("WEBHOOK_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+if not TELEGRAM_WEBHOOK_SECRET and USER_BOT_TOKEN:
+    TELEGRAM_WEBHOOK_SECRET = hashlib.sha256(USER_BOT_TOKEN.encode("utf-8")).hexdigest()[:32]
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
 app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
 MAX_USER_DATA_BYTES = 64 * 1024
@@ -44,6 +51,25 @@ ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "kyc"}
 
 chat_messages_memory = {}
 chat_states = {}
+
+
+def configure_user_bot_webhook():
+    if not USER_BOT_TOKEN or not TELEGRAM_PUBLIC_URL or not TELEGRAM_WEBHOOK_SECRET:
+        return
+    try:
+        response = requests.post(
+            f"https://api.telegram.org/bot{USER_BOT_TOKEN}/setWebhook",
+            json={
+                "url": f"{TELEGRAM_PUBLIC_URL}/api/telegram/webhook",
+                "secret_token": TELEGRAM_WEBHOOK_SECRET,
+                "allowed_updates": ["message", "callback_query"],
+            },
+            timeout=10,
+        )
+        if not response.ok:
+            app.logger.warning("Telegram user webhook setup failed: HTTP %s", response.status_code)
+    except requests.RequestException as exc:
+        app.logger.warning("Telegram user webhook setup failed: %s", exc)
 
 
 def send_telegram_notification(session_id, message_text, image_data=None):
@@ -219,6 +245,28 @@ def create_telegram_link_token():
         app.logger.exception("Unable to issue Telegram link token")
         return jsonify({"success": False, "message": "Unable to create Telegram link token"}), 503
     return jsonify({"success": True, "token": token, "expires_in": 600})
+
+
+@app.post("/api/telegram/webhook")
+def telegram_webhook():
+    """Receive updates for the user bot on the free Render web service."""
+    if not USER_BOT_TOKEN or not TELEGRAM_WEBHOOK_SECRET:
+        return jsonify({"success": False, "message": "Telegram webhook is not configured"}), 503
+    provided_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(provided_secret, TELEGRAM_WEBHOOK_SECRET):
+        return jsonify({"success": False, "message": "Forbidden"}), 403
+    update = request.get_json(silent=True)
+    if not isinstance(update, dict):
+        return jsonify({"success": False, "message": "Invalid update"}), 400
+    try:
+        from telebot import types
+        from bot_worker import bot as user_bot
+
+        user_bot.process_new_updates([types.Update.de_json(json.dumps(update))])
+    except Exception:
+        app.logger.exception("Telegram webhook update failed")
+        return jsonify({"success": False, "message": "Unable to process update"}), 500
+    return jsonify({"success": True})
 
 
 @app.post("/api/auth/password")
@@ -412,6 +460,9 @@ def send_chat_message():
             chat_messages_memory[session_id].append({"sender": "support", "text": reply, "show_buttons": True})
 
     return jsonify({"status": "success", "messages": chat_messages_memory[session_id]})
+
+
+configure_user_bot_webhook()
 
 
 if __name__ == "__main__":
