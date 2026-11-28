@@ -432,74 +432,86 @@
             .plan-card.featured { transform: scale(1.05); }
         }
 
-        /* COLOR REFRESH: vivid glassmorphism instead of flat grey panels */
+        /* DARK PREMIUM THEME: restrained graphite, champagne gold and forest green */
+        :root {
+            --bg-color: #11120f;
+            --bg-deep: #080907;
+            --card-bg: rgba(28, 29, 24, .96);
+            --card-solid: #1c1d18;
+            --accent: #c9a45c;
+            --accent-cyan: #e2c47c;
+            --accent-purple: #6f8b68;
+            --accent-glow: rgba(201, 164, 92, .18);
+            --text-main: #f4f0e7;
+            --text-muted: #a8a397;
+            --danger: #d47768;
+            --warning: #d6b36a;
+        }
+        html { background: #080907; }
+        body {
+            background: radial-gradient(circle at 50% -15%, rgba(201,164,92,.10), transparent 38%),
+                        linear-gradient(145deg, #080907 0%, #11120f 52%, #0b0d0a 100%);
+        }
+        body::before { opacity: .12; background-size: 64px 64px; }
+        header { background: rgba(8, 9, 7, .92); border-bottom-color: rgba(201,164,92,.22); box-shadow: 0 10px 28px rgba(0,0,0,.28); }
+        .logo { letter-spacing: 2px; text-shadow: none; }
+        .logo span { color: var(--accent); text-shadow: 0 0 14px rgba(201,164,92,.18); }
         .auth-btn, .dashboard-nav-btn, .admin-nav-btn, .dash-action-btn, .btn, .pay-btn,
-        .chat-action-btn-yes, .chat-action-btn-human, .close-ticket-btn { border-radius: 12px; }
-        .auth-btn.login { border-color: rgba(119, 164, 255, .42); background: rgba(20, 30, 72, .5); }
-        .auth-btn.login:hover { background: rgba(69, 217, 255, .12); border-color: var(--accent-cyan); }
-        .auth-btn.register, .btn, .dash-action-btn.deposit {
-            background: linear-gradient(110deg, var(--accent), var(--accent-cyan));
-            border-color: transparent;
-            color: #03121a;
+        .chat-action-btn-yes, .chat-action-btn-human, .close-ticket-btn { border-radius: 8px; }
+        .auth-btn.login { border-color: rgba(201,164,92,.35); background: rgba(255,255,255,.02); }
+        .auth-btn.login:hover { background: rgba(201,164,92,.08); border-color: var(--accent); }
+        .auth-btn.register, .btn, .dash-action-btn.deposit { background: linear-gradient(135deg, #d9b873, #b68d45); color: #18130a; border-color: #d9b873; box-shadow: 0 5px 16px rgba(201,164,92,.12); }
+        .auth-btn.register:hover, .btn:hover, .dash-action-btn.deposit:hover { box-shadow: 0 10px 24px rgba(201,164,92,.2); }
+        .user-profile { background: rgba(255,255,255,.035); border-color: rgba(201,164,92,.24); }
+        .profile-avatar { background: linear-gradient(135deg, #d9b873, #78916b); }
+        .dashboard-nav-btn { background: rgba(111,139,104,.14); color: #b8cfad; border-color: rgba(111,139,104,.65); }
+        .hero { background: radial-gradient(ellipse at 50% 0%, rgba(201,164,92,.12), transparent 46%); }
+        .hero h1 { background: linear-gradient(105deg, #fffaf0 15%, #d8c69f 55%, #a79c80 95%); -webkit-background-clip: text; text-shadow: none; }
+        .hero h1 span { background: linear-gradient(45deg, #efd18a, #a7bd91); -webkit-background-clip: text; text-shadow: none; }
+        .stat-card { background: linear-gradient(145deg, rgba(35,35,29,.98), rgba(21,22,18,.98)); border-color: rgba(201,164,92,.2); box-shadow: 0 12px 30px rgba(0,0,0,.24); }
+        .stat-card:hover { border-color: rgba(201,164,92,.6); box-shadow: 0 16px 34px rgba(0,0,0,.34); }
+        .stat-value.glow, .accent-text, .plan-range { color: #d7b76f; text-shadow: none; }
+        .vision-card, .plan-card, .dashboard-header, .dash-card, .modal, .admin-section, #chat-window, .table-responsive {
+            background: linear-gradient(145deg, rgba(31,32,27,.98), rgba(19,20,17,.98));
+            border-color: rgba(201,164,92,.18); box-shadow: 0 16px 38px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.035);
         }
-        .auth-btn.register:hover, .btn:hover, .dash-action-btn.deposit:hover {
-            box-shadow: 0 12px 30px rgba(53, 245, 160, .28), 0 0 25px rgba(69, 217, 255, .2);
-        }
-        .user-profile { background: rgba(19, 31, 76, .8); border-color: rgba(105, 147, 255, .3); }
-        .profile-avatar { background: linear-gradient(135deg, var(--accent), var(--accent-cyan)); }
-        .dashboard-nav-btn { background: rgba(53, 245, 160, .12); border-color: rgba(53, 245, 160, .65); }
-
-        .vision-card, .plan-card, .dashboard-header, .dash-card, .modal, .admin-section,
-        #chat-window, .table-responsive {
-            background: linear-gradient(145deg, rgba(24, 34, 76, .88), rgba(10, 16, 42, .84));
-            border-color: rgba(105, 147, 255, .2);
-            box-shadow: 0 18px 45px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255,255,255,.04);
-        }
-        .vision-card:hover, .plan-card:hover, .dash-card:hover {
-            border-color: rgba(69, 217, 255, .55);
-            box-shadow: 0 20px 50px rgba(30, 91, 190, .18), 0 0 22px rgba(69, 217, 255, .08);
-        }
-        .vision-card:hover::after { border-color: rgba(69, 217, 255, .55); box-shadow: inset 0 0 24px rgba(69, 217, 255, .09); }
-        .vision-footer { background: linear-gradient(110deg, rgba(53,245,160,.08), rgba(69,217,255,.08)); border-color: rgba(69,217,255,.25); }
-        .section-title, .vision-header h2 { text-shadow: 0 8px 28px rgba(69,217,255,.12); }
-        .accent-text, .plan-range { color: var(--accent-cyan); text-shadow: 0 0 16px rgba(69,217,255,.3); }
-        .plan-card.featured { border-color: rgba(53,245,160,.8); background: linear-gradient(145deg, rgba(29, 63, 82, .9), rgba(18, 28, 63, .9)); box-shadow: 0 18px 45px rgba(53,245,160,.14); }
-        .plan-card.featured::before { background: linear-gradient(110deg, var(--accent), var(--accent-cyan)); }
-        .plan-features li { border-bottom-color: rgba(105,147,255,.14); }
-
+        .vision-card:hover, .plan-card:hover, .dash-card:hover { border-color: rgba(201,164,92,.55); box-shadow: 0 20px 42px rgba(0,0,0,.38); }
+        .vision-card:hover::after { border-color: rgba(201,164,92,.45); box-shadow: inset 0 0 18px rgba(201,164,92,.06); }
+        .vision-footer { background: rgba(111,139,104,.08); border-color: rgba(111,139,104,.35); }
+        .section-title, .vision-header h2 { text-shadow: none; }
+        .plan-card.featured { border-color: rgba(201,164,92,.72); background: linear-gradient(145deg, rgba(48,43,31,.98), rgba(23,23,18,.98)); box-shadow: 0 16px 38px rgba(201,164,92,.1); }
+        .plan-card.featured::before { background: #c9a45c; box-shadow: none; }
+        .plan-features li { border-bottom-color: rgba(255,255,255,.08); }
         .table-responsive { overflow: hidden; }
-        .history-table th { background: linear-gradient(90deg, rgba(41, 59, 116, .8), rgba(24, 37, 81, .8)); color: #b9c7ff; }
-        .history-table tr:not(:last-child) td { border-bottom-color: rgba(105,147,255,.12); }
-        .history-table tbody tr:hover td { background: rgba(69,217,255,.07); }
-        .badge-deposit { color: #071c18; background: linear-gradient(110deg, var(--accent), #8bffc8); }
-        .badge-payout { color: #071827; background: linear-gradient(110deg, var(--accent-cyan), #9eeaff); }
-        .dash-card.balance-card { background: radial-gradient(circle at 85% 20%, rgba(69,217,255,.22), transparent 34%), linear-gradient(135deg, rgba(53,245,160,.18), rgba(16,25,63,.95) 68%); border-color: rgba(53,245,160,.58); }
-        .dash-card.invested-card { background: linear-gradient(145deg, rgba(22, 55, 87, .9), rgba(14, 23, 55, .88)); }
-        .dash-card.profit-card { background: linear-gradient(145deg, rgba(20, 67, 65, .9), rgba(14, 29, 57, .88)); }
-        .dash-card.withdrawn-card { background: linear-gradient(145deg, rgba(50, 38, 91, .9), rgba(18, 26, 60, .88)); }
-        .dash-card.active-card { background: linear-gradient(145deg, rgba(80, 62, 42, .86), rgba(26, 29, 61, .88)); }
-        .kyc-status-panel { background: rgba(7, 13, 37, .52); border-color: rgba(105,147,255,.3); }
-        .feed-notice { background: linear-gradient(110deg, var(--accent), var(--accent-cyan)); color: #03121a; }
-
-        .modal-overlay { background: rgba(2, 4, 18, .82); }
-        .amount-input-group input, .amount-input-group select, .chat-controls input[type="text"] {
-            background: rgba(5, 10, 31, .62); border-color: rgba(105,147,255,.28);
-        }
-        .amount-input-group input:focus, .amount-input-group select:focus, .chat-controls input[type="text"]:focus { border-color: var(--accent-cyan); box-shadow: 0 0 0 3px rgba(69,217,255,.1); }
-        .pay-btn { background: rgba(18, 31, 72, .72); border-color: rgba(105,147,255,.25); }
-        .pay-btn:hover { border-color: var(--accent-cyan); background: rgba(69,217,255,.1); }
-        #chat-button { background: linear-gradient(135deg, var(--accent), var(--accent-cyan)); box-shadow: 0 8px 28px rgba(69,217,255,.28); }
-        #chat-button:hover { box-shadow: 0 0 30px rgba(69,217,255,.5); }
-        .chat-header { background: linear-gradient(110deg, rgba(53,245,160,.18), rgba(69,217,255,.16)); }
-        .chat-body { background: linear-gradient(180deg, #080e2a, #0d1535); }
-        .chat-msg.admin, .chat-msg.support, .chat-action-btn-human { background: rgba(30, 46, 91, .86); border-color: rgba(105,147,255,.2); }
-        footer { border-top-color: rgba(105,147,255,.16); }
+        .history-table th { background: #22231d; color: #c9b98e; }
+        .history-table tr:not(:last-child) td { border-bottom-color: rgba(255,255,255,.07); }
+        .history-table tbody tr:hover td { background: rgba(201,164,92,.06); }
+        .badge-deposit { color: #d9e4d1; background: rgba(111,139,104,.26); }
+        .badge-payout { color: #ead7a8; background: rgba(201,164,92,.18); }
+        .dash-card.balance-card { background: linear-gradient(135deg, rgba(111,139,104,.2), rgba(30,31,25,.98) 68%); border-color: rgba(111,139,104,.56); box-shadow: 0 12px 35px rgba(0,0,0,.28); }
+        .dash-card.invested-card { background: linear-gradient(145deg, rgba(30,39,31,.98), rgba(20,23,19,.98)); }
+        .dash-card.profit-card { background: linear-gradient(145deg, rgba(31,46,32,.98), rgba(20,25,20,.98)); }
+        .dash-card.withdrawn-card { background: linear-gradient(145deg, rgba(47,40,28,.98), rgba(25,24,19,.98)); }
+        .dash-card.active-card { background: linear-gradient(145deg, rgba(51,45,29,.98), rgba(27,25,19,.98)); }
+        .kyc-status-panel { background: rgba(0,0,0,.22); border-color: rgba(201,164,92,.24); }
+        .feed-notice { background: #c9a45c; color: #171108; box-shadow: 0 10px 24px rgba(201,164,92,.18); }
+        .modal-overlay { background: rgba(0,0,0,.86); }
+        .amount-input-group input, .amount-input-group select, .chat-controls input[type="text"] { background: rgba(0,0,0,.28); border-color: rgba(201,164,92,.22); }
+        .amount-input-group input:focus, .amount-input-group select:focus, .chat-controls input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(201,164,92,.08); }
+        .pay-btn { background: rgba(255,255,255,.035); border-color: rgba(201,164,92,.2); }
+        .pay-btn:hover { border-color: var(--accent); background: rgba(201,164,92,.08); }
+        #chat-button { background: linear-gradient(135deg, #d9b873, #78916b); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+        #chat-button:hover { box-shadow: 0 0 22px rgba(201,164,92,.28); }
+        .chat-header { background: rgba(111,139,104,.18); }
+        .chat-body { background: #10120e; }
+        .chat-msg.admin, .chat-msg.support, .chat-action-btn-human { background: #272a22; border-color: rgba(255,255,255,.08); }
+        footer { border-top-color: rgba(201,164,92,.16); }
 
         @media (max-width: 600px) {
             header { padding: 12px 3%; }
             .hero { padding-top: 58px; }
             .vision-grid { grid-template-columns: 1fr; }
-            .vision-card, .plan-card { border-radius: 14px; }
+            .vision-card, .plan-card { border-radius: 10px; }
         }
     </style>
 </head>
