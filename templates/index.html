@@ -1967,10 +1967,10 @@
         }
 
         // --- Latest transactions feed -------------------------------------
-        // Real operations come from the server with the real user's name.
-        // Demo rows are generated locally so the table always looks alive.
+        // One new operation appears at the top every 7 seconds; the bottom
+        // operation leaves the table. The table never has more than 4 rows.
         const FEED_REFRESH_MS = 7000;
-        const FEED_MIN_ROWS = 6;
+        const FEED_MAX_ROWS = 4;
         const DEMO_FEED_NAMES = [
             'Alex K.', 'Maria S.', 'Denis P.', 'Olga T.', 'Ivan R.',
             'Sofia M.', 'Timur A.', 'Elena V.', 'Pavel N.', 'Victoria L.',
@@ -1979,6 +1979,8 @@
         const DEMO_FEED_METHODS = [
             'USDT TRC20', 'Bitcoin', 'Ethereum', 'Bank Card'
         ];
+        let transactionFeedRows = [];
+        let knownRealTransactionKeys = new Set();
 
         function randomFrom(list) {
             return list[Math.floor(Math.random() * list.length)];
@@ -1999,6 +2001,10 @@
             };
         }
 
+        function realTransactionKey(item) {
+            return [item.name, item.type, item.amount, item.method, item.status, item.date].join('|');
+        }
+
         function feedCell(row, text, style) {
             const cell = document.createElement('td');
             cell.textContent = text;
@@ -2007,13 +2013,9 @@
             return cell;
         }
 
-        function renderTransactionFeed(realItems) {
+        function renderTransactionFeed(rows) {
             const tbody = document.getElementById('historyTableBody');
             if (!tbody) return;
-
-            const real = Array.isArray(realItems) ? realItems : [];
-            const demoCount = Math.max(0, FEED_MIN_ROWS - real.length);
-            const rows = real.concat(Array.from({ length: demoCount }, makeDemoTransaction));
 
             tbody.innerHTML = '';
             if (!rows.length) {
@@ -2027,7 +2029,7 @@
                 return;
             }
 
-            rows.forEach(item => {
+            rows.slice(0, FEED_MAX_ROWS).forEach(item => {
                 const row = document.createElement('tr');
                 if (item.demo) row.title = 'Демонстрационная запись';
 
@@ -2056,7 +2058,20 @@
             });
         }
 
-        async function loadTransactionFeed() {
+        function addNextFeedItem(realItems) {
+            const real = Array.isArray(realItems) ? realItems : [];
+            const newReal = real.find(item => {
+                const key = realTransactionKey(item);
+                if (knownRealTransactionKeys.has(key)) return false;
+                knownRealTransactionKeys.add(key);
+                return true;
+            });
+            transactionFeedRows.unshift(newReal || makeDemoTransaction());
+            transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
+            renderTransactionFeed(transactionFeedRows);
+        }
+
+        async function loadTransactionFeed(initial = false) {
             let items = [];
             try {
                 const response = await fetch('/api/public/recent-transactions', { cache: 'no-store' });
@@ -2065,12 +2080,22 @@
             } catch (error) {
                 console.warn('Transaction feed error:', error);
             }
-            renderTransactionFeed(items);
+
+            if (initial) {
+                transactionFeedRows = items.slice(0, FEED_MAX_ROWS);
+                transactionFeedRows.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
+                while (transactionFeedRows.length < FEED_MAX_ROWS) {
+                    transactionFeedRows.push(makeDemoTransaction());
+                }
+                renderTransactionFeed(transactionFeedRows);
+                return;
+            }
+            addNextFeedItem(items);
         }
 
         window.addEventListener('DOMContentLoaded', () => {
-            loadTransactionFeed();
-            setInterval(loadTransactionFeed, FEED_REFRESH_MS);
+            loadTransactionFeed(true);
+            setInterval(() => loadTransactionFeed(false), FEED_REFRESH_MS);
         });
 
         window.onclick = function(event) {
