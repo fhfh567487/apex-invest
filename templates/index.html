@@ -489,7 +489,7 @@
         <div id="kycView" style="display: none; max-width: 600px; margin: 0 auto;">
             <div class="dash-card" style="padding: 30px;">
                 <h2 style="font-size: 24px; color: #fff; margin-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">Identity Verification (KYC)</h2>
-                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 25px;">To gain full access to investments and withdrawals from any country, please upload an identity document.</p>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 25px;">Загрузите документ для демонстрационной проверки. Это не подтверждение личности и не проверка подлинности документа.</p>
 
                 <div class="amount-input-group">
                     <label>Document Type:</label>
@@ -563,7 +563,7 @@
     <div id="mainPageContent">
         <section class="hero">
             <h1>Capital of the Future.<br>Investing in <span>Tesla Motors</span></h1>
-            <p>100% of raised funds are directed to Tesla Inc. shares and the development of the Robotaxi autonomous fleet infrastructure.</p>
+            <p>Проект ориентирован на технологии Tesla и роботакси. Это демонстрационная инвестиционная платформа: доход не гарантирован, а любые инвестиции связаны с риском потери средств.</p>
         </section>
 
         <div class="stats-section">
@@ -605,7 +605,7 @@
                         <img src="https://images.unsplash.com/photo-1509391366360-2e959784a276?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80" alt="Green Energy">
                     </div>
                     <h3>Energy of the Future</h3>
-                    <p>Scaling Tesla Energy projects — Solar Roof solar panels and Megapack industrial batteries. The planet's transition to renewable energy sources yields massive dividends.</p>
+                    <p>Изучаем направление Tesla Energy — солнечные панели и промышленные батареи. Результаты проекта зависят от рынка и не являются гарантированной прибылью.</p>
                 </div>
                 
                 <div class="vision-card">
@@ -613,17 +613,18 @@
                         <img src="https://images.unsplash.com/photo-1518770660439-4636190af475?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80" alt="AI Core">
                     </div>
                     <h3>AI and Robotics</h3>
-                    <p>The Optimus humanoid robot project and Dojo supercomputers. Next-level factory automation enables Tesla to lower costs and monopolize the technology market.</p>
+                    <p>Исследуем проекты Optimus и Dojo, связанные с искусственным интеллектом и робототехникой. Будущие результаты и стоимость активов могут измениться.</p>
                 </div>
             </div>
 
             <div class="vision-footer">
-                <p>Join the ecosystem of the future today. Artificial intelligence, clean energy, and robotics are not sci-fi scenarios — they are a reality you can profit from.</p>
+                <p>Перед внесением средств изучите условия и риски. Платформа не обещает фиксированную доходность, а демо-данные и демо-KYC не являются подтверждением реальных финансовых операций.</p>
             </div>
         </section>
 
         <div class="history-section">
             <h2 class="section-title">Latest Transactions</h2>
+            <p style="text-align:center; color:var(--text-muted); font-size:12px; margin:-12px auto 18px;">Демо-записи отмечены «demo». Реальные операции появляются только после подтверждения заявки.</p>
             <div class="table-responsive">
                 <table class="history-table">
                     <thead>
@@ -686,8 +687,9 @@
 
     <!-- Admin Panel Section -->
     <div class="admin-section" id="adminSection">
-        <h2>Investor Database & KYC (Supabase)</h2>
-        <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 15px;">Click a user's email to access their dashboard, or review their verification status.</p>
+        <h2>Investor Database & KYC</h2>
+        <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 15px;">Пароли не отображаются. Нажмите email, чтобы открыть профиль или проверить KYC.</p>
+        <div id="adminDepositRequests" style="margin: 0 0 18px; color: var(--text-muted); font-size: 13px;">Загрузка заявок на депозит...</div>
         <button class="btn" style="width: auto; padding: 8px 16px; margin-bottom: 15px; background: var(--warning); font-size: 12px; color: #000;" onclick="loadAdminUsers()">Refresh Data</button>
         <div class="table-responsive">
             <table class="history-table">
@@ -695,10 +697,10 @@
                     <tr>
                         <th>ID</th>
                         <th>Email / Login</th>
-                        <th>Password</th>
                         <th>Balance</th>
                         <th>KYC Status</th>
-                        <th>Document</th>
+                        <th>Telegram</th>
+                        <th>Registered</th>
                     </tr>
                 </thead>
                 <tbody id="adminUsersBody">
@@ -779,14 +781,14 @@
                 </div>
                 <div class="qr-placeholder">SCAN QR<br><span style="font-size: 8px; font-weight: normal; color: #666;">(For mobile payment)</span></div>
                 <div class="wallet-address" id="checkAddress">TJ9v2kX8sL1mN4pQ7wE3rT6yU9iO2aS5dF</div>
-                <button class="btn" onclick="simulateSuccess()">Record Demo Attempt</button>
+                <button class="btn" onclick="simulateSuccess()">Submit Deposit Request</button>
                 <button class="close-btn" onclick="resetModal()">Back to Methods</button>
             </div>
 
             <div class="success-screen" id="stepSuccess">
                 <div class="success-icon">&#10004;</div>
-                <h3>Demo Deposit Attempt Recorded</h3>
-                <p style="margin-bottom: 25px;">This is a demo-only client record. No payment was processed and no deposit is confirmed.</p>
+                <h3>Deposit Request Saved</h3>
+                <p style="margin-bottom: 25px;">Your request is waiting for payment confirmation. Balance changes only after administrator approval.</p>
                 <button class="btn" onclick="closeModal()">Go to Dashboard</button>
             </div>
         </div>
@@ -885,6 +887,7 @@
         let maxLimit = 100;
         let isRegisterMode = false;
         let currentMethodName = '';
+        let currentMethodType = '';
         let currentMethodDetails = '';
 
         let currentUserEmail = '';
@@ -1776,8 +1779,63 @@
             }
         }
 
+        async function loadAdminDeposits() {
+            const container = document.getElementById('adminDepositRequests');
+            if (!container || !isBinarpokAdmin) return;
+            container.textContent = 'Загрузка заявок на депозит...';
+            try {
+                const response = await fetch('/api/admin/deposit-requests');
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'Ошибка загрузки');
+                const requests = result.requests || [];
+                container.innerHTML = '';
+                const title = document.createElement('strong');
+                title.textContent = `Заявки на депозит: ${requests.length}`;
+                container.appendChild(title);
+                requests.forEach(item => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;';
+                    const details = document.createElement('span');
+                    details.textContent = `#${item.id} · ${item.username} · $${Number(item.amount).toFixed(2)} · ${item.plan} · ${item.method}`;
+                    card.appendChild(details);
+                    const approve = document.createElement('button');
+                    approve.textContent = 'Подтвердить';
+                    approve.style.cssText = 'margin-left:auto;background:var(--accent);border:0;border-radius:5px;padding:5px 9px;cursor:pointer;font-weight:700;';
+                    approve.addEventListener('click', () => processDepositRequest(item.id, 'approve'));
+                    card.appendChild(approve);
+                    const reject = document.createElement('button');
+                    reject.textContent = 'Отклонить';
+                    reject.style.cssText = 'background:var(--danger);color:#fff;border:0;border-radius:5px;padding:5px 9px;cursor:pointer;font-weight:700;';
+                    reject.addEventListener('click', () => processDepositRequest(item.id, 'reject'));
+                    card.appendChild(reject);
+                    container.appendChild(card);
+                });
+                if (!requests.length) {
+                    const empty = document.createElement('span');
+                    empty.textContent = ' новых заявок нет';
+                    container.appendChild(empty);
+                }
+            } catch (error) {
+                container.textContent = error.message || 'Не удалось загрузить заявки.';
+            }
+        }
+
+        async function processDepositRequest(requestId, action) {
+            try {
+                const response = await fetch(`/api/admin/deposit-requests/${requestId}/${action}`, { method: 'POST' });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'Операция не выполнена');
+                showCustomAlert(action === 'approve' ? 'Депозит подтверждён, баланс обновлён.' : 'Заявка отклонена.', 'Готово');
+                loadAdminDeposits();
+                loadAdminUsers();
+            } catch (error) {
+                showCustomAlert(error.message || 'Не удалось обработать заявку.', 'Ошибка');
+            }
+        }
+
         async function loadAdminUsers() {
             if (!isBinarpokAdmin) return;
+            loadAdminDeposits();
 
             const tbody = document.getElementById('adminUsersBody');
             tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading data...</td></tr>';
@@ -1789,6 +1847,7 @@
                 const data = result.users || [];
                 if (data.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Database is empty</td></tr>';
+                    document.getElementById('adminDepositRequests')?.replaceChildren();
                     return;
                 }
 
@@ -1798,10 +1857,6 @@
                     let userData = getCleanUserData(user.user_data);
                     let userBalance = `$${userData.balance.toFixed(2)}`;
                     let kycSt = userData.kyc.status;
-                    let kycDisplay = kycSt === 'verified' ? '<span style="color:var(--accent)">Verified</span>' : (kycSt === 'pending' ? '<span style="color:var(--warning)">Under Review</span>' : '<span style="color:var(--danger)">Not Verified</span>');
-                    
-                    let fileLink = userData.kyc.fileData ? `<a href="${userData.kyc.fileData}" target="_blank" style="color:#38bdf8;">Scan</a>` : 'No file';
-
                     const row = document.createElement('tr');
                     const addCell = (text, style) => {
                         const cell = document.createElement('td');
@@ -1822,7 +1877,6 @@
                     });
                     emailCell.appendChild(emailLink);
                     row.appendChild(emailCell);
-                    addCell('Hidden', 'font-family: monospace; color: var(--warning);');
                     addCell(userBalance, 'color: var(--accent); font-weight: 800;');
                     const kycCell = document.createElement('td');
                     const kycStatus = document.createElement('span');
@@ -1837,23 +1891,13 @@
                         kycCell.appendChild(approveButton);
                     }
                     row.appendChild(kycCell);
-                    const fileCell = document.createElement('td');
-                    if (userData.kyc.fileData && /^(data:image\/[a-z0-9.+-]+;base64,|https:\/\/)/i.test(userData.kyc.fileData)) {
-                        const fileAnchor = document.createElement('a');
-                        fileAnchor.href = userData.kyc.fileData;
-                        fileAnchor.target = '_blank';
-                        fileAnchor.rel = 'noopener noreferrer';
-                        fileAnchor.textContent = 'Scan';
-                        fileAnchor.style.color = '#38bdf8';
-                        fileCell.appendChild(fileAnchor);
-                    } else {
-                        fileCell.textContent = 'No file';
-                    }
-                    row.appendChild(fileCell);
+                    addCell(userData.telegram || '—');
+                    addCell(user.created_at ? new Date(user.created_at).toLocaleDateString() : '—');
                     tbody.appendChild(row);
                 });
             } catch (err) {
                 tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--danger); padding: 20px;">Loading error</td></tr>';
+                document.getElementById('adminDepositRequests')?.replaceChildren();
             }
         }
 
@@ -1931,6 +1975,7 @@
                 return;
             }
 
+            currentMethodType = methodType;
             if (methodType === 'USDT') {
                 currentMethodName = 'USDT TRC20';
                 const addr = 'TJ9v2kX8sL1mN4pQ7wE3rT6yU9iO2aS5dF';
@@ -1958,19 +2003,38 @@
             stepCheckout.style.display = 'block';
         }
 
-        function simulateSuccess() {
-            stepCheckout.style.display = 'none';
-            stepSuccess.style.display = 'block';
-
+        async function simulateSuccess() {
             const email = currentUserEmail;
             const amount = parseFloat(investAmountInput.value);
-            
-            // Do not write a client-created deposit into the account. The demo ends here.
-            const notice = document.querySelector('#stepSuccess h3');
-            const description = document.querySelector('#stepSuccess p');
-            if (notice) notice.textContent = 'Demo payment flow';
-            if (description) description.textContent = 'No deposit was recorded. A server-side payment provider is required to confirm funds.';
-            showCustomAlert('No funds were credited. This is a demonstration only.', 'Demo only');
+            if (!email || !amount || !currentPlan || !currentMethodType) {
+                showCustomAlert('Не удалось создать заявку. Проверьте аккаунт и сумму.', 'Ошибка');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/deposit-requests', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        amount,
+                        plan: currentPlan,
+                        method: currentMethodType,
+                        payment_details: currentMethodDetails.replace(/<[^>]*>/g, '')
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) throw new Error(result.message || 'Не удалось сохранить заявку.');
+
+                stepCheckout.style.display = 'none';
+                stepSuccess.style.display = 'block';
+                const notice = document.querySelector('#stepSuccess h3');
+                const description = document.querySelector('#stepSuccess p');
+                if (notice) notice.textContent = 'Заявка сохранена';
+                if (description) description.textContent = 'Заявка ожидает подтверждения. Баланс изменится только после проверки оплаты администратором.';
+                showCustomAlert('Заявка сохранена. Баланс пока не зачислен.', 'Ожидает подтверждения');
+            } catch (error) {
+                showCustomAlert(error.message || 'Не удалось сохранить заявку.', 'Ошибка');
+            }
         }
 
         function resetModal() {

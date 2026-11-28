@@ -22,11 +22,13 @@ def client():
         ("/api/admin/users", 403),
         ("/api/admin/user-data?email=user@example.com", 401),
         ("/api/admin/kyc/approve", 401),
+        ("/api/admin/deposit-requests", 401),
+        ("/api/admin/deposit-requests/1/approve", 401),
         ("/api/chat/sessions", 403),
     ],
 )
 def test_admin_endpoints_require_a_session(client, path, expected_status):
-    response = client.get(path) if "?" in path or path.endswith("users") or path.endswith("sessions") else client.post(path, json={})
+    response = client.get(path) if "?" in path or path.endswith("users") or path.endswith("sessions") or path == "/api/admin/deposit-requests" else client.post(path, json={})
 
     assert response.status_code == expected_status
     payload = response.get_json()
@@ -48,6 +50,9 @@ def test_logout_password_and_telegram_routes_are_present(client):
     logout = client.post("/api/auth/logout")
     assert logout.status_code == 200
     assert logout.get_json() == {"success": True}
+
+    deposit_create = client.post("/api/deposit-requests", json={"plan": "Novice", "amount": 10, "method": "USDT"})
+    assert deposit_create.status_code == 401
 
     password = client.post(
         "/api/auth/password",
@@ -139,6 +144,28 @@ def test_display_name_uses_profile_name_and_masks_email():
     assert display_name_for({"firstName": "Иван", "lastName": "Петров"}, "x@y.com") == "Иван П."
     assert display_name_for({"firstName": "Иван"}, "x@y.com") == "Иван"
     assert display_name_for({}, "investor99@example.com") == "in***99"
+
+
+def test_deposit_request_requires_login_and_validates_input(client, monkeypatch):
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = "user@example.com"
+
+    response = client.post(
+        "/api/deposit-requests",
+        json={"plan": "Novice", "amount": 5, "method": "USDT"},
+    )
+    assert response.status_code == 400
+
+    response = client.post(
+        "/api/deposit-requests",
+        json={"plan": "Novice", "amount": 10, "method": "USDT"},
+    )
+    assert response.status_code == 503
+
+
+def test_deposit_approval_is_admin_only(client):
+    response = client.post("/api/admin/deposit-requests/1/approve")
+    assert response.status_code == 401
 
 
 def test_demo_kyc_submission_is_auto_verified_and_persisted(client, monkeypatch):

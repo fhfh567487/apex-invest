@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -369,6 +370,51 @@ def save_user_data():
     return jsonify({"success": True, "user_data": saved_data})
 
 
+DEPOSIT_PLANS = {
+    "Novice": (Decimal("10"), Decimal("99")),
+    "Pro": (Decimal("100"), Decimal("499")),
+    "Master": (Decimal("500"), Decimal("10000")),
+}
+DEPOSIT_METHODS = {"USDT", "BTC", "ETH", "CARD"}
+
+
+@app.post("/api/deposit-requests")
+def create_deposit_request():
+    email, error = require_login()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    plan = str(data.get("plan") or "").strip()
+    method = str(data.get("method") or "").strip().upper()
+    try:
+        amount = Decimal(str(data.get("amount") or "0"))
+    except (InvalidOperation, ValueError):
+        return jsonify({"success": False, "message": "Invalid amount"}), 400
+    if plan not in DEPOSIT_PLANS or method not in DEPOSIT_METHODS:
+        return jsonify({"success": False, "message": "Invalid plan or payment method"}), 400
+    minimum, maximum = DEPOSIT_PLANS[plan]
+    if amount < minimum or amount > maximum or amount.as_tuple().exponent < -2:
+        return jsonify({"success": False, "message": "Amount is outside the plan limits"}), 400
+    try:
+        row = db.create_deposit_request(email, amount, plan, method, str(data.get("payment_details") or "")[:256])
+    except Exception:
+        app.logger.exception("Unable to create deposit request")
+        return jsonify({"success": False, "message": "Unable to save deposit request"}), 503
+    return jsonify({"success": True, "request": {"id": row[0], "status": row[1], "created_at": row[2].isoformat()}}), 201
+
+
+@app.get("/api/deposit-requests")
+def list_my_deposit_requests():
+    email, error = require_login()
+    if error:
+        return error
+    try:
+        return jsonify({"success": True, "requests": db.get_deposit_requests(username=email, limit=50)})
+    except Exception:
+        app.logger.exception("Unable to load deposit requests")
+        return jsonify({"success": False, "message": "Unable to load deposit requests"}), 503
+
+
 @app.get("/api/public/recent-transactions")
 def public_recent_transactions():
     """Public feed: real operations only, with a shortened display name."""
@@ -414,9 +460,51 @@ def get_admin_users():
     if session.get("email") != ADMIN_EMAIL:
         return jsonify({"success": False, "message": "Admin access required"}), 403
     with db.get_connection() as connection:
-        rows = connection.execute("SELECT id148877, username, user_data FROM tradepiramid ORDER BY created_at DESC").fetchall()
-    users = [{"id148877": r[0], "username": r[1], "user_data": r[2]} for r in rows]
+        rows = connection.execute("SELECT id148877, username, user_data, created_at FROM tradepiramid ORDER BY created_at DESC").fetchall()
+    users = [{"id148877": r[0], "username": r[1], "user_data": r[2], "created_at": r[3].isoformat()} for r in rows]
     return jsonify({"success": True, "users": users})
+
+
+@app.get("/api/admin/deposit-requests")
+def admin_deposit_requests():
+    _, error = require_admin()
+    if error:
+        return error
+    try:
+        return jsonify({"success": True, "requests": db.get_deposit_requests(status="pending", limit=100)})
+    except Exception:
+        app.logger.exception("Unable to load admin deposit requests")
+        return jsonify({"success": False, "message": "Unable to load deposit requests"}), 503
+
+
+@app.post("/api/admin/deposit-requests/<int:request_id>/approve")
+def admin_approve_deposit(request_id):
+    _, error = require_admin()
+    if error:
+        return error
+    try:
+        result = db.approve_deposit_request(request_id)
+    except Exception:
+        app.logger.exception("Unable to approve deposit request")
+        return jsonify({"success": False, "message": "Unable to approve deposit request"}), 503
+    if not result:
+        return jsonify({"success": False, "message": "Request not found or already processed"}), 409
+    return jsonify({"success": True, "request": result})
+
+
+@app.post("/api/admin/deposit-requests/<int:request_id>/reject")
+def admin_reject_deposit(request_id):
+    _, error = require_admin()
+    if error:
+        return error
+    try:
+        row = db.reject_deposit_request(request_id)
+    except Exception:
+        app.logger.exception("Unable to reject deposit request")
+        return jsonify({"success": False, "message": "Unable to reject deposit request"}), 503
+    if not row:
+        return jsonify({"success": False, "message": "Request not found or already processed"}), 409
+    return jsonify({"success": True, "request_id": row[0], "status": "rejected"})
 
 
 @app.get("/api/chat/sessions")
