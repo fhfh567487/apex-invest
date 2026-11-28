@@ -14,9 +14,9 @@ import database as db
 
 load_dotenv()
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "Appexinvestet_bot")
-ADMIN_CHAT_ID = str(os.getenv("ADMIN_CHAT_ID") or "").strip()
+BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
+BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
+ADMIN_CHAT_ID = str(os.getenv("SUPPORT_ADMIN_CHAT_ID") or "").strip()
 
 # Legacy password-over-Telegram login flow is deprecated and intentionally not used by new buttons.
 # Keep only for existing deployments until migrated to web-auth token linking.
@@ -45,7 +45,7 @@ def parse_withdrawal_amount(value):
 
 
 if not BOT_TOKEN:
-    print("❌ TELEGRAM_BOT_TOKEN not set")
+    print("❌ USER_BOT_TOKEN not set")
     sys.exit(1)
 
 bot = telebot.TeleBot(BOT_TOKEN)

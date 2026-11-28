@@ -32,9 +32,11 @@ try:
 except Exception as exc:
     app.logger.warning("Database initialization deferred: %s", exc)
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")
+SUPPORT_BOT_TOKEN = os.getenv("SUPPORT_BOT_TOKEN")
+SUPPORT_ADMIN_CHAT_ID = os.getenv("SUPPORT_ADMIN_CHAT_ID")
+USER_BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
+app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
 MAX_USER_DATA_BYTES = 64 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
@@ -45,7 +47,7 @@ chat_states = {}
 
 
 def send_telegram_notification(session_id, message_text, image_data=None):
-    if not TELEGRAM_BOT_TOKEN or not ADMIN_CHAT_ID:
+    if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID:
         return
 
     text = (
@@ -59,16 +61,16 @@ def send_telegram_notification(session_id, message_text, image_data=None):
             _, encoded = image_data.split(",", 1)
             file_bytes = base64.b64decode(encoded)
             requests.post(
-                f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto",
-                data={"chat_id": ADMIN_CHAT_ID, "caption": text, "parse_mode": "Markdown"},
+                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendPhoto",
+                data={"chat_id": SUPPORT_ADMIN_CHAT_ID, "caption": text, "parse_mode": "Markdown"},
                 files={"photo": ("screenshot.png", file_bytes, "image/png")},
                 timeout=10,
             )
             return
 
         requests.post(
-            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-            json={"chat_id": ADMIN_CHAT_ID, "text": text, "parse_mode": "Markdown"},
+            f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
+            json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": text, "parse_mode": "Markdown"},
             timeout=5,
         )
     except requests.RequestException as exc:

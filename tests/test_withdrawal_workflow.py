@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+os.environ.setdefault("USER_BOT_TOKEN", "123456:TEST_TOKEN")
 from bot_worker import parse_withdrawal_amount  # noqa: E402
 
 

@@ -1445,7 +1445,11 @@
                 if (!response.ok || !result.success || !result.token) {
                     throw new Error(result.message || 'Unable to create a Telegram link');
                 }
-                const botUrl = 'https://t.me/Appexinvestet_bot?start=' + encodeURIComponent(result.token);
+                const botUsername = {{ (config.get('USER_BOT_USERNAME') or '') | tojson }};
+                if (!botUsername) {
+                    throw new Error('USER_BOT_USERNAME is not configured');
+                }
+                const botUrl = 'https://t.me/' + botUsername + '?start=' + encodeURIComponent(result.token);
                 window.open(botUrl, '_blank', 'noopener');
             } catch (error) {
                 if (typeof showCustomAlert === 'function') {
