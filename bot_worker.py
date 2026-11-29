@@ -18,12 +18,12 @@ BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
 BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 ADMIN_CHAT_ID = str(os.getenv("SUPPORT_ADMIN_CHAT_ID") or "").strip()
 ADMIN_DEMO_TARGET = "Binarpok"
-ADMIN_2FA_TTL_SECONDS = 300
+USER_2FA_TTL_SECONDS = 300
 ADMIN_MAX_CREDIT = Decimal("999999999999.99999999")
 
-# Admin session/flow state is kept in memory; financial data is written atomically by database.py.
-_admin_2fa_sessions = {}
-_admin_verified_until = {}
+# User 2FA state is short-lived and kept in memory; financial data remains server-side.
+_user_2fa_sessions = {}
+_user_verified_until = {}
 _admin_flows = {}
 
 # Legacy password-over-Telegram login flow is deprecated and intentionally not used by new buttons.
@@ -166,27 +166,27 @@ def admin_panel_text():
         "Выберите раздел:\n"
         "• 👥 Пользователи — карточка пользователя\n"
         "• 💸 Выдать деньги — предпросмотр начисления\n"
-        "• 🛡️ Безопасность — статус 2FA\n"
+        "• 🛡️ Безопасность — доступ и режимы\n"
         "• 📊 Сводка — общая статистика"
     )
 
 
-def admin_2fa_is_verified(chat_id):
-    return _admin_verified_until.get(str(chat_id), 0) > time.time()
+def user_2fa_is_verified(chat_id):
+    return _user_verified_until.get(str(chat_id), 0) > time.time()
 
 
-def begin_admin_2fa(chat_id):
+def begin_user_2fa(chat_id):
     code = f"{secrets.randbelow(1000000):06d}"
-    _admin_2fa_sessions[str(chat_id)] = {"code": code, "expires": time.time() + ADMIN_2FA_TTL_SECONDS}
+    _user_2fa_sessions[str(chat_id)] = {"code": code, "expires": time.time() + USER_2FA_TTL_SECONDS}
     return code
 
 
-def verify_admin_2fa(chat_id, code):
-    state = _admin_2fa_sessions.get(str(chat_id))
+def verify_user_2fa(chat_id, code):
+    state = _user_2fa_sessions.get(str(chat_id))
     if not state or state["expires"] <= time.time() or not secrets.compare_digest(state["code"], str(code).strip()):
         return False
-    _admin_2fa_sessions.pop(str(chat_id), None)
-    _admin_verified_until[str(chat_id)] = time.time() + ADMIN_2FA_TTL_SECONDS
+    _user_2fa_sessions.pop(str(chat_id), None)
+    _user_verified_until[str(chat_id)] = time.time() + USER_2FA_TTL_SECONDS
     return True
 
 
@@ -197,10 +197,29 @@ def linked_user(chat_id):
         return None
 
 
+def request_user_2fa(chat_id):
+    existing = _user_2fa_sessions.get(str(chat_id))
+    if existing and existing["expires"] > time.time():
+        return False
+    code = begin_user_2fa(chat_id)
+    bot.send_message(
+        chat_id,
+        "🔐 Для доступа к аккаунту нужен код подтверждения.\n\n"
+        f"Ваш код: `{code}`\nКод действует 5 минут.",
+        parse_mode="Markdown",
+        reply_markup=cancel_keyboard(),
+    )
+    return True
+
+
 def require_linked(message):
     user = linked_user(message.chat.id)
     if not user:
         bot.reply_to(message, "❌ Сначала привяжите аккаунт через веб-сайт.", reply_markup=main_keyboard())
+        return None
+    if not is_admin_chat(message.chat.id) and not user_2fa_is_verified(message.chat.id):
+        request_user_2fa(message.chat.id)
+        return None
     return user
 
 
@@ -237,10 +256,13 @@ def handle_start(message):
     linked = db.get_user_by_chat_id(chat_id)
     if linked:
         email = linked['username']
-        user_data = db.fetch_user_data_from_neon(email) or {}
-        bot.send_message(chat_id, f"👋 Снова здравствуйте!\n\nАккаунт: `{email}`\n\nВыберите действие:",
+        bot.send_message(chat_id, f"👋 Снова здравствуйте!\n\nАккаунт: `{email}`\n\nПодтвердите вход кодом из Telegram.",
                          parse_mode="Markdown", reply_markup=main_keyboard())
-        bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
+        if is_admin_chat(chat_id):
+            user_data = db.fetch_user_data_from_neon(email) or {}
+            bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
+        else:
+            request_user_2fa(chat_id)
         return
 
     args = message.text.split(maxsplit=1)
@@ -255,7 +277,10 @@ def handle_start(message):
                 email = token_user['username']
                 user_data = db.fetch_user_data_from_neon(email) or {}
                 bot.send_message(chat_id, f"✅ Аккаунт привязан!\n\nEmail: `{email}`", parse_mode="Markdown", reply_markup=main_keyboard())
-                bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
+                if is_admin_chat(chat_id):
+                    bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
+                else:
+                    request_user_2fa(chat_id)
                 return
         bot.reply_to(message, "❌ Ссылка привязки недействительна или истекла. Откройте сайт и создайте новую ссылку.", reply_markup=main_keyboard())
         return
@@ -271,25 +296,16 @@ def handle_menu(message):
 def handle_admin_command(message):
     if not is_admin_chat(message.chat.id):
         return
-    code = begin_admin_2fa(message.chat.id)
-    bot.send_message(
-        message.chat.id,
-        "🔐 Вход в админ-панель\n\n"
-        "Демо-код 2FA сгенерирован локально. В реальной версии код должен приходить отдельным защищённым каналом.\n"
-        f"Ваш код: `{code}`\n\nКод действует 5 минут. Введите его следующим сообщением.",
-        parse_mode="Markdown",
-        reply_markup=cancel_keyboard(),
-    )
+    bot.send_message(message.chat.id, admin_panel_text(), reply_markup=admin_keyboard())
 
 
 @bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "⬅️ Выйти из админки")
 def handle_admin_exit(message):
-    _admin_2fa_sessions.pop(str(message.chat.id), None)
-    _admin_verified_until.pop(str(message.chat.id), None)
+    _admin_flows.pop(str(message.chat.id), None)
     bot.send_message(message.chat.id, "✅ Вы вышли из админ-панели.", reply_markup=main_keyboard())
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "👥 Пользователи")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "👥 Пользователи")
 def handle_admin_users(message):
     try:
         users = db.list_admin_users()
@@ -306,12 +322,12 @@ def handle_admin_users(message):
     )
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "💸 Выдать деньги")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "💸 Выдать деньги")
 def handle_admin_grant_start(message):
     handle_admin_users(message)
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and str(m.text or '').startswith("👤 "))
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and str(m.text or '').startswith("👤 "))
 def handle_admin_user_selected(message):
     try:
         user_id = str(message.text.split("|", 1)[0].replace("👤", "").strip())
@@ -329,26 +345,26 @@ def handle_admin_user_selected(message):
     )
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "⬅️ Назад в админку")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "⬅️ Назад в админку")
 def handle_admin_back(message):
     _admin_flows.pop(str(message.chat.id), None)
     bot.send_message(message.chat.id, admin_panel_text(), reply_markup=admin_keyboard())
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "🛡️ Безопасность")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "🛡️ Безопасность")
 def handle_admin_security(message):
     bot.send_message(
         message.chat.id,
         "🛡️ Безопасность\n\n"
-        "2FA: включена для админских действий\n"
-        "Сессия: активна до 5 минут\n"
-        "Режим выдачи: только визуальный\n"
-        "Реальные изменения: отключены",
+        "2FA для админки: отключена\n"
+        "Доступ: только SUPPORT_ADMIN_CHAT_ID\n"
+        "Режим выдачи: серверный\n"
+        "Подтверждение начисления: обязательно",
         reply_markup=admin_keyboard(),
     )
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "📊 Сводка")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "📊 Сводка")
 def handle_admin_summary(message):
     bot.send_message(
         message.chat.id,
@@ -361,16 +377,7 @@ def handle_admin_summary(message):
     )
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and not admin_2fa_is_verified(m.chat.id) and str(m.text or '').strip().isdigit())
-def handle_admin_2fa_code(message):
-    if verify_admin_2fa(message.chat.id, message.text):
-        bot.send_message(message.chat.id, "✅ 2FA подтверждена. Админ-панель открыта.", reply_markup=admin_keyboard())
-        bot.send_message(message.chat.id, admin_panel_text(), reply_markup=admin_keyboard())
-    else:
-        bot.send_message(message.chat.id, "❌ Неверный или просроченный 2FA-код. Введите /admin, чтобы получить новый.", reply_markup=cancel_keyboard())
-
-
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and _admin_flows.get(str(m.chat.id), {}).get("step") == "credit_amount")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and _admin_flows.get(str(m.chat.id), {}).get("step") == "credit_amount")
 def handle_admin_credit_amount(message):
     amount = parse_admin_credit_amount(message.text)
     if amount is None or amount > ADMIN_MAX_CREDIT:
@@ -387,7 +394,7 @@ def handle_admin_credit_amount(message):
     )
 
 
-@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and _admin_flows.get(str(m.chat.id), {}).get("step") == "credit_confirm" and m.text == "✅ Подтвердить начисление")
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and _admin_flows.get(str(m.chat.id), {}).get("step") == "credit_confirm" and m.text == "✅ Подтвердить начисление")
 def handle_admin_credit_confirm(message):
     flow = _admin_flows.get(str(message.chat.id))
     if not flow:
@@ -414,15 +421,25 @@ def handle_admin_credit_confirm(message):
     )
 
 
-@bot.message_handler(commands=["balance", "bal"])
+@bot.message_handler(func=lambda m: not is_admin_chat(m.chat.id) and str(m.text or '').strip().isdigit())
+def handle_user_2fa_code(message):
+    if verify_user_2fa(message.chat.id, message.text):
+        user = linked_user(message.chat.id)
+        bot.send_message(message.chat.id, "✅ 2FA подтверждена. Доступ к аккаунту открыт на 5 минут.", reply_markup=main_keyboard())
+        if user:
+            data = db.fetch_user_data_from_neon(user["username"]) or {}
+            bot.send_message(message.chat.id, format_balance_message(user["username"], data), reply_markup=main_keyboard())
+    else:
+        bot.send_message(message.chat.id, "❌ Неверный или просроченный код. Отправьте /start, чтобы получить новый.", reply_markup=cancel_keyboard())
+
+
 @bot.message_handler(func=lambda m: m.text in ("💰 Баланс", "Баланс"))
 def handle_balance(message):
     chat_id = message.chat.id
     if db.get_link_state(chat_id): return
 
-    user = db.get_user_by_chat_id(chat_id)
+    user = require_linked(message)
     if not user:
-        bot.reply_to(message, "❌ Аккаунт не привязан.", reply_markup=main_keyboard())
         return
 
     email = user['username']
@@ -693,7 +710,7 @@ def handle_unknown(message):
         handle_admin_reply(message)
         return
 
-    if is_admin_chat(message.chat.id) and admin_2fa_is_verified(message.chat.id):
+    if is_admin_chat(message.chat.id):
         bot.reply_to(message, "Выберите раздел админ-панели 👇", reply_markup=admin_keyboard())
         return
 
