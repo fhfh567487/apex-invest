@@ -560,7 +560,7 @@ def handle_kyc(message):
 
 @bot.message_handler(func=lambda m: m.text in ("📖 Помощь", "Помощь"))
 def handle_help(message):
-    bot.reply_to(message, "📖 Помощь\nВыберите действие на клавиатуре. Вывод требует подтверждённого KYC и ручной обработки оператором. Реальные выплаты бот не выполняет.", reply_markup=main_keyboard())
+    bot.reply_to(message, "📖 Помощь\nВыберите действие на клавиатуре.", reply_markup=main_keyboard())
 
 
 @bot.message_handler(func=lambda m: m.text in ("💬 Поддержка", "Поддержка"))
