@@ -17,6 +17,12 @@ load_dotenv()
 BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
 BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 ADMIN_CHAT_ID = str(os.getenv("SUPPORT_ADMIN_CHAT_ID") or "").strip()
+ADMIN_DEMO_TARGET = "Binarpok"
+ADMIN_2FA_TTL_SECONDS = 300
+
+# Demo-only admin state. No balances or user records are changed by this panel.
+_admin_2fa_sessions = {}
+_admin_verified_until = {}
 
 # Legacy password-over-Telegram login flow is deprecated and intentionally not used by new buttons.
 # Keep only for existing deployments until migrated to web-auth token linking.
@@ -112,6 +118,51 @@ def safe_admin_chat_id():
     return ADMIN_CHAT_ID if ADMIN_CHAT_ID and ADMIN_CHAT_ID.lstrip("-").isdigit() else None
 
 
+def is_admin_chat(chat_id):
+    admin_id = safe_admin_chat_id()
+    return bool(admin_id and str(chat_id) == admin_id)
+
+
+def admin_keyboard():
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=False, is_persistent=True)
+    kb.row("👥 Пользователи", "💸 Выдать деньги")
+    kb.row("🛡️ Безопасность", "📊 Сводка")
+    kb.row("⬅️ Выйти из админки")
+    return kb
+
+
+def admin_panel_text():
+    return (
+        "🛠 Админ-панель\n\n"
+        f"Пользователь: {ADMIN_DEMO_TARGET}\n"
+        "Режим: DEMO / только визуально\n\n"
+        "Выберите раздел:\n"
+        "• 👥 Пользователи — карточка пользователя\n"
+        "• 💸 Выдать деньги — предпросмотр начисления\n"
+        "• 🛡️ Безопасность — статус 2FA\n"
+        "• 📊 Сводка — общая статистика"
+    )
+
+
+def admin_2fa_is_verified(chat_id):
+    return _admin_verified_until.get(str(chat_id), 0) > time.time()
+
+
+def begin_admin_2fa(chat_id):
+    code = f"{secrets.randbelow(1000000):06d}"
+    _admin_2fa_sessions[str(chat_id)] = {"code": code, "expires": time.time() + ADMIN_2FA_TTL_SECONDS}
+    return code
+
+
+def verify_admin_2fa(chat_id, code):
+    state = _admin_2fa_sessions.get(str(chat_id))
+    if not state or state["expires"] <= time.time() or not secrets.compare_digest(state["code"], str(code).strip()):
+        return False
+    _admin_2fa_sessions.pop(str(chat_id), None)
+    _admin_verified_until[str(chat_id)] = time.time() + ADMIN_2FA_TTL_SECONDS
+    return True
+
+
 def linked_user(chat_id):
     try:
         return db.get_user_by_chat_id(str(chat_id))
@@ -187,6 +238,90 @@ def handle_start(message):
 @bot.message_handler(commands=["menu", "buttons"])
 def handle_menu(message):
     bot.send_message(message.chat.id, "📋 Меню восстановлено. Выберите действие:", reply_markup=main_keyboard())
+
+
+@bot.message_handler(commands=["admin"])
+def handle_admin_command(message):
+    if not is_admin_chat(message.chat.id):
+        return
+    code = begin_admin_2fa(message.chat.id)
+    bot.send_message(
+        message.chat.id,
+        "🔐 Вход в админ-панель\n\n"
+        "Демо-код 2FA сгенерирован локально. В реальной версии код должен приходить отдельным защищённым каналом.\n"
+        f"Ваш код: `{code}`\n\nКод действует 5 минут. Введите его следующим сообщением.",
+        parse_mode="Markdown",
+        reply_markup=cancel_keyboard(),
+    )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and m.text == "⬅️ Выйти из админки")
+def handle_admin_exit(message):
+    _admin_2fa_sessions.pop(str(message.chat.id), None)
+    _admin_verified_until.pop(str(message.chat.id), None)
+    bot.send_message(message.chat.id, "✅ Вы вышли из админ-панели.", reply_markup=main_keyboard())
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "👥 Пользователи")
+def handle_admin_users(message):
+    bot.send_message(
+        message.chat.id,
+        "👥 Пользователи\n\n"
+        f"Карточка: {ADMIN_DEMO_TARGET}\n"
+        "Статус: активен\n"
+        "Баланс: $0.00 (демо)\n"
+        "Операции: 0\n\n"
+        "Изменения не сохраняются — это визуальный режим.",
+        reply_markup=admin_keyboard(),
+    )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "💸 Выдать деньги")
+def handle_admin_grant_preview(message):
+    bot.send_message(
+        message.chat.id,
+        "💸 Выдать деньги — DEMO\n\n"
+        f"Получатель: {ADMIN_DEMO_TARGET}\n"
+        "Сумма: $100.00\n"
+        "Статус: предпросмотр начисления\n\n"
+        "⚠️ Баланс пользователя, транзакции и база данных не изменены.",
+        reply_markup=admin_keyboard(),
+    )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "🛡️ Безопасность")
+def handle_admin_security(message):
+    bot.send_message(
+        message.chat.id,
+        "🛡️ Безопасность\n\n"
+        "2FA: включена для админских действий\n"
+        "Сессия: активна до 5 минут\n"
+        "Режим выдачи: только визуальный\n"
+        "Реальные изменения: отключены",
+        reply_markup=admin_keyboard(),
+    )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "📊 Сводка")
+def handle_admin_summary(message):
+    bot.send_message(
+        message.chat.id,
+        "📊 Сводка\n\n"
+        "Пользователей в демо-карточке: 1\n"
+        "Ожидающих начислений: 0\n"
+        "Последнее действие: отсутствует\n"
+        "Режим: DEMO",
+        reply_markup=admin_keyboard(),
+    )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and not admin_2fa_is_verified(m.chat.id) and str(m.text or '').strip().isdigit())
+def handle_admin_2fa_code(message):
+    if verify_admin_2fa(message.chat.id, message.text):
+        bot.send_message(message.chat.id, "✅ 2FA подтверждена. Админ-панель открыта.", reply_markup=admin_keyboard())
+        bot.send_message(message.chat.id, admin_panel_text(), reply_markup=admin_keyboard())
+    else:
+        bot.send_message(message.chat.id, "❌ Неверный или просроченный 2FA-код. Введите /admin, чтобы получить новый.", reply_markup=cancel_keyboard())
 
 
 @bot.message_handler(commands=["balance", "bal"])
@@ -462,6 +597,10 @@ def handle_unknown(message):
     # Проверка на команду /reply в тексте, если вдруг handler не сработал
     if message.text and message.text.startswith("/reply"):
         handle_admin_reply(message)
+        return
+
+    if is_admin_chat(message.chat.id) and admin_2fa_is_verified(message.chat.id):
+        bot.reply_to(message, "Выберите раздел админ-панели 👇", reply_markup=admin_keyboard())
         return
 
     if db.get_link_state(message.chat.id): return
