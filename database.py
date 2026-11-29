@@ -18,6 +18,16 @@ CREATE TABLE IF NOT EXISTS tradepiramid (
     user_data JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE tradepiramid ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE tradepiramid ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS email_verifications (
+    email TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS email_verifications_expires_idx ON email_verifications (expires_at);
 CREATE TABLE IF NOT EXISTS telegram_users (
     username TEXT PRIMARY KEY REFERENCES tradepiramid(username) ON DELETE CASCADE,
     telegram_chat_id TEXT UNIQUE,
@@ -89,21 +99,88 @@ def _json_value(value):
 def get_user_auth_record(email):
     with get_connection() as connection:
         return connection.execute(
-            "SELECT username, password, user_data FROM tradepiramid WHERE username = %s LIMIT 1",
+            "SELECT username, password, user_data, email_verified FROM tradepiramid WHERE username = %s LIMIT 1",
             (email.strip().lower(),),
         ).fetchall()
 
 
-def create_user(email, password, user_data):
+def create_user(email, password, user_data, email_verified=False):
     import time
     with get_connection() as connection:
         row = connection.execute(
-            """INSERT INTO tradepiramid (id148877, username, password, user_data)
-               VALUES (%s, %s, %s, %s::jsonb) RETURNING username""",
-            (time.time_ns() // 1_000_000, email.strip().lower(), password, json.dumps(user_data)),
+            """INSERT INTO tradepiramid (id148877, username, password, user_data, email_verified)
+               VALUES (%s, %s, %s, %s::jsonb, %s) RETURNING username""",
+            (
+                time.time_ns() // 1_000_000,
+                email.strip().lower(),
+                password,
+                json.dumps(user_data),
+                bool(email_verified),
+            ),
         ).fetchone()
         connection.commit()
         return row
+
+
+def mark_email_verified(email):
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE tradepiramid
+               SET email_verified = TRUE, email_verified_at = NOW()
+               WHERE username = %s RETURNING username""",
+            (email.strip().lower(),),
+        ).fetchone()
+        connection.commit()
+        return row
+
+
+def save_email_verification(email, code_hash, expires_at, sent_at):
+    with get_connection() as connection:
+        connection.execute(
+            """INSERT INTO email_verifications (email, code_hash, expires_at, attempts, sent_at)
+               VALUES (%s, %s, %s, 0, %s)
+               ON CONFLICT (email) DO UPDATE
+               SET code_hash = EXCLUDED.code_hash,
+                   expires_at = EXCLUDED.expires_at,
+                   attempts = 0,
+                   sent_at = EXCLUDED.sent_at""",
+            (email.strip().lower(), code_hash, expires_at, sent_at),
+        )
+        connection.commit()
+
+
+def get_email_verification(email):
+    with get_connection() as connection:
+        row = connection.execute(
+            """SELECT code_hash, expires_at, attempts, sent_at
+               FROM email_verifications WHERE email = %s LIMIT 1""",
+            (email.strip().lower(),),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "code_hash": row[0],
+        "expires_at": row[1],
+        "attempts": int(row[2] or 0),
+        "sent_at": row[3],
+    }
+
+
+def bump_email_verification_attempts(email):
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE email_verifications SET attempts = attempts + 1
+               WHERE email = %s RETURNING attempts""",
+            (email.strip().lower(),),
+        ).fetchone()
+        connection.commit()
+        return int(row[0]) if row else 0
+
+
+def delete_email_verification(email):
+    with get_connection() as connection:
+        connection.execute("DELETE FROM email_verifications WHERE email = %s", (email.strip().lower(),))
+        connection.commit()
 
 
 def update_password(email, password):

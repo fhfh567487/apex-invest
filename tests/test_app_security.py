@@ -5,6 +5,37 @@ import pytest
 from app import ADMIN_EMAIL, app, chat_messages_memory, chat_states
 
 
+class FakeAuthDb:
+    def __init__(self, email="user@example.com", verified=False):
+        self.email = email
+        self.verified = verified
+        self.sent = None
+        self.verification = None
+
+    def get_user_auth_record(self, email):
+        if email != self.email:
+            return []
+        return [(self.email, "scrypt:32768:8:1$fake$hash", {}, self.verified)]
+
+    def save_email_verification(self, email, code_hash, expires_at, sent_at):
+        self.verification = {"email": email, "code_hash": code_hash, "expires_at": expires_at, "attempts": 0, "sent_at": sent_at}
+
+    def get_email_verification(self, email):
+        return self.verification
+
+    def bump_email_verification_attempts(self, email):
+        self.verification["attempts"] += 1
+        return self.verification["attempts"]
+
+    def delete_email_verification(self, email):
+        self.verification = None
+
+    def mark_email_verified(self, email):
+        self.verified = True
+        return (email,)
+
+
+
 @pytest.fixture()
 def client():
     app.config.update(TESTING=True, SECRET_KEY="test-only-secret")
@@ -34,6 +65,57 @@ def test_admin_endpoints_require_a_session(client, path, expected_status):
         "Admin access required",
         "Authentication required",
     }
+
+
+def test_registration_requires_email_verification_and_accepts_code(client, monkeypatch):
+    import app as app_module
+
+    fake_db = FakeAuthDb()
+    monkeypatch.setattr("app.db.get_user_auth_record", fake_db.get_user_auth_record)
+    monkeypatch.setattr("app.db.create_user", lambda email, password, user_data, email_verified=False: (email,))
+    monkeypatch.setattr("app.db.save_email_verification", fake_db.save_email_verification)
+    monkeypatch.setattr("app.db.get_email_verification", fake_db.get_email_verification)
+    monkeypatch.setattr("app.db.bump_email_verification_attempts", fake_db.bump_email_verification_attempts)
+    monkeypatch.setattr("app.db.delete_email_verification", fake_db.delete_email_verification)
+    monkeypatch.setattr("app.db.mark_email_verified", fake_db.mark_email_verified)
+    monkeypatch.setattr("app.mailer.email_configured", lambda: False)
+    monkeypatch.setattr(app_module, "EMAIL_DEV_MODE", True)
+
+    response = client.post(
+        "/api/auth/register",
+        json={"email": "new@example.com", "password": "strong-password"},
+    )
+
+    assert response.status_code == 201
+    payload = response.get_json()
+    assert payload["success"] is False
+    assert payload["requiresEmailVerification"] is True
+    assert payload["devCode"].isdigit()
+
+    verify = client.post(
+        "/api/auth/verify-email",
+        json={"email": "new@example.com", "code": payload["devCode"]},
+    )
+
+    assert verify.status_code == 200
+    assert verify.get_json()["success"] is True
+    with client.session_transaction() as flask_session:
+        assert flask_session["email"] == "new@example.com"
+        assert flask_session["email_verified"] is True
+
+
+def test_unverified_session_cannot_use_authenticated_api(client):
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = "user@example.com"
+        flask_session["email_verified"] = False
+
+    response = client.post(
+        "/api/auth/password",
+        json={"current_password": "old-password", "new_password": "new-password"},
+    )
+
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "email_not_verified"
 
 
 def test_logout_password_and_telegram_routes_are_present(client):

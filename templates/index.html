@@ -737,19 +737,42 @@
                 <h3 id="authTitle">Sign In to Account</h3>
                 <p id="authDesc">Enter your details to access your dashboard</p>
                 <div class="auth-success-badge" id="authSuccessBadge">Success!</div>
-                <div class="amount-input-group">
+                <div class="amount-input-group" id="authEmailGroup">
                     <label>Email Address:</label>
                     <input type="email" id="authEmail" placeholder="name@example.com">
                 </div>
-                <div class="amount-input-group">
+                <div class="amount-input-group" id="authPasswordGroup">
                     <label>Password:</label>
                     <input type="password" id="authPassword" placeholder="••••••••">
                 </div>
-                <div class="auth-actions-row">
+                <div class="auth-actions-row" id="authActionsGroup">
                     <button class="btn" id="authSubmitBtn" onclick="submitAuth()">Sign In</button>
                     <div class="auth-error-badge" id="authErrorBadge">Data Error</div>
                 </div>
-                <button class="close-btn" onclick="closeModal()">Close</button>
+                <button class="close-btn" id="authCloseBtn" onclick="closeModal()">Close</button>
+
+                <div id="emailVerifyBlock" style="display: none; text-align: left;">
+                    <h3 style="text-align: center;">Подтверждение почты</h3>
+                    <p style="text-align: center; margin-bottom: 16px;">
+                        Мы отправили 6-значный код на <b id="verifyEmailTarget" style="color: var(--accent);"></b>.
+                        Введите его ниже.
+                    </p>
+                    <div class="amount-input-group">
+                        <label>Код из письма:</label>
+                        <input type="text" id="emailCodeInput" inputmode="numeric" autocomplete="one-time-code"
+                               maxlength="6" placeholder="000000"
+                               style="letter-spacing: 8px; text-align: center; font-size: 22px; font-weight: 700;">
+                    </div>
+                    <div class="auth-actions-row">
+                        <button class="btn" id="verifyEmailBtn" onclick="submitEmailCode()">Подтвердить</button>
+                        <button class="btn" id="resendCodeBtn" onclick="resendEmailCode()"
+                                style="background: transparent; color: var(--accent); border: 1px solid rgba(0,255,136,.4);">
+                            Отправить код снова
+                        </button>
+                        <div class="auth-error-badge" id="verifyErrorBadge">Data Error</div>
+                    </div>
+                    <button class="close-btn" onclick="closeModal()">Закрыть</button>
+                </div>
             </div>
 
             <div id="stepSelection">
@@ -878,6 +901,16 @@
         const authPasswordInput = document.getElementById('authPassword');
         const authErrorBadge = document.getElementById('authErrorBadge');
         const authSuccessBadge = document.getElementById('authSuccessBadge');
+        const authEmailGroup = document.getElementById('authEmailGroup');
+        const authPasswordGroup = document.getElementById('authPasswordGroup');
+        const authActionsGroup = document.getElementById('authActionsGroup');
+        const authCloseBtn = document.getElementById('authCloseBtn');
+        const emailVerifyBlock = document.getElementById('emailVerifyBlock');
+        const verifyEmailTarget = document.getElementById('verifyEmailTarget');
+        const emailCodeInput = document.getElementById('emailCodeInput');
+        const verifyEmailBtn = document.getElementById('verifyEmailBtn');
+        const resendCodeBtn = document.getElementById('resendCodeBtn');
+        const verifyErrorBadge = document.getElementById('verifyErrorBadge');
 
         const authButtonsBlock = document.getElementById('authButtonsBlock');
         const userProfileBlock = document.getElementById('userProfileBlock');
@@ -1716,6 +1749,15 @@
             authPasswordInput.value = '';
             authErrorBadge.style.display = 'none';
             authSuccessBadge.style.display = 'none';
+            emailCodeInput.value = '';
+            verifyErrorBadge.style.display = 'none';
+            authEmailGroup.style.display = 'block';
+            authPasswordGroup.style.display = 'block';
+            authActionsGroup.style.display = 'flex';
+            authCloseBtn.style.display = 'block';
+            emailVerifyBlock.style.display = 'none';
+            pendingVerificationEmail = '';
+            stopResendCountdown();
 
             isRegisterMode = (type === 'register');
             if (isRegisterMode) {
@@ -1727,6 +1769,109 @@
             }
 
             modal.style.display = 'flex';
+        }
+
+        let pendingVerificationEmail = '';
+        let resendCountdownTimer = null;
+
+        function stopResendCountdown() {
+            if (resendCountdownTimer) {
+                clearInterval(resendCountdownTimer);
+                resendCountdownTimer = null;
+            }
+            resendCodeBtn.disabled = false;
+            resendCodeBtn.innerText = 'Отправить код снова';
+        }
+
+        function startResendCountdown(seconds) {
+            stopResendCountdown();
+            let remaining = Math.max(1, Number(seconds) || 60);
+            resendCodeBtn.disabled = true;
+            resendCodeBtn.innerText = `Повторить через ${remaining} с`;
+            resendCountdownTimer = setInterval(() => {
+                remaining -= 1;
+                if (remaining <= 0) {
+                    stopResendCountdown();
+                } else {
+                    resendCodeBtn.innerText = `Повторить через ${remaining} с`;
+                }
+            }, 1000);
+        }
+
+        function showEmailVerification(email, result = {}) {
+            pendingVerificationEmail = email;
+            verifyEmailTarget.innerText = email;
+            emailVerifyBlock.style.display = 'block';
+            authEmailGroup.style.display = 'none';
+            authPasswordGroup.style.display = 'none';
+            authActionsGroup.style.display = 'none';
+            authCloseBtn.style.display = 'none';
+            verifyErrorBadge.style.display = 'none';
+            emailCodeInput.value = '';
+            emailCodeInput.focus();
+            if (result.retryAfter) startResendCountdown(result.retryAfter);
+            else stopResendCountdown();
+            if (result.devCode) {
+                verifyErrorBadge.innerText = `DEV-код: ${result.devCode}`;
+                verifyErrorBadge.style.display = 'inline-block';
+            }
+        }
+
+        async function submitEmailCode() {
+            const code = emailCodeInput.value.trim();
+            verifyErrorBadge.style.display = 'none';
+            if (!/^\d{6}$/.test(code)) {
+                verifyErrorBadge.innerText = 'Введите 6 цифр из письма.';
+                verifyErrorBadge.style.display = 'inline-block';
+                return;
+            }
+            try {
+                const response = await fetch('/api/auth/verify-email', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: pendingVerificationEmail, code })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    verifyErrorBadge.innerText = result.message || 'Неверный код.';
+                    verifyErrorBadge.style.display = 'inline-block';
+                    return;
+                }
+                stopResendCountdown();
+                authSuccessBadge.innerText = 'Почта подтверждена!';
+                authSuccessBadge.style.display = 'block';
+                closeModal();
+                await loginUserSession(result.email || pendingVerificationEmail, Boolean(result.isAdmin));
+                toggleDashboard(true);
+            } catch (error) {
+                verifyErrorBadge.innerText = 'Ошибка соединения с сервером.';
+                verifyErrorBadge.style.display = 'inline-block';
+            }
+        }
+
+        async function resendEmailCode() {
+            if (!pendingVerificationEmail || resendCodeBtn.disabled) return;
+            verifyErrorBadge.style.display = 'none';
+            try {
+                const response = await fetch('/api/auth/resend-verification', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: pendingVerificationEmail })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    verifyErrorBadge.innerText = result.message || 'Не удалось отправить код.';
+                    verifyErrorBadge.style.display = 'inline-block';
+                    if (result.retryAfter) startResendCountdown(result.retryAfter);
+                    return;
+                }
+                verifyErrorBadge.innerText = result.devCode ? `DEV-код: ${result.devCode}` : 'Новый код отправлен.';
+                verifyErrorBadge.style.display = 'inline-block';
+                startResendCountdown(60);
+            } catch (error) {
+                verifyErrorBadge.innerText = 'Ошибка соединения с сервером.';
+                verifyErrorBadge.style.display = 'inline-block';
+            }
         }
 
         async function submitAuth() {
@@ -1750,6 +1895,11 @@
                     body: JSON.stringify({ email: emailVal, password: passwordVal })
                 });
                 const result = await response.json();
+
+                if (result && result.requiresEmailVerification) {
+                    showEmailVerification(result.email || emailVal, result);
+                    return;
+                }
 
                 if (!response.ok || !result.success) {
                     authErrorBadge.innerText = result.message || 'Invalid email or password';

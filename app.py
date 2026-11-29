@@ -13,6 +13,7 @@ from flask import Flask, jsonify, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import database as db
+import mailer
 
 app = Flask(__name__)
 _secret_key = os.getenv("FLASK_SECRET_KEY", "").strip()
@@ -57,6 +58,15 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 KYC_AUTO_APPROVE = os.getenv("KYC_AUTO_APPROVE", "true").strip().lower() in {"1", "true", "yes", "on"}
 PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
 ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "kyc"}
+
+# Email ownership check. Codes are stored only as keyed hashes.
+EMAIL_CODE_TTL_MINUTES = int(os.getenv("EMAIL_CODE_TTL_MINUTES", "15") or 15)
+EMAIL_CODE_RESEND_SECONDS = int(os.getenv("EMAIL_CODE_RESEND_SECONDS", "60") or 60)
+EMAIL_CODE_MAX_ATTEMPTS = int(os.getenv("EMAIL_CODE_MAX_ATTEMPTS", "5") or 5)
+# Local-only convenience: return the code in the API response when no mail
+# provider is configured. Never enable this on a public deployment.
+EMAIL_DEV_MODE = os.getenv("EMAIL_DEV_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+EMAIL_CODE_SECRET = (os.getenv("EMAIL_CODE_SECRET") or _secret_key).encode("utf-8")
 
 chat_messages_memory = {}
 chat_states = {}
@@ -141,7 +151,84 @@ def require_login():
     email = current_email()
     if not email:
         return None, (jsonify({"success": False, "message": "Authentication required"}), 401)
+    if session.get("email_verified") is False:
+        return None, (
+            jsonify({
+                "success": False,
+                "code": "email_not_verified",
+                "message": "Подтвердите email, чтобы продолжить.",
+            }),
+            403,
+        )
     return email, None
+
+
+def hash_email_code(email, code):
+    payload = f"{email.strip().lower()}:{str(code).strip()}".encode("utf-8")
+    return hmac.new(EMAIL_CODE_SECRET, payload, hashlib.sha256).hexdigest()
+
+
+def start_email_verification(email):
+    """Create and mail a 6-digit code. Returns a status dict, never raises."""
+    now = datetime.now(timezone.utc)
+    existing = db.get_email_verification(email)
+    if existing and existing.get("sent_at"):
+        elapsed = (now - existing["sent_at"]).total_seconds()
+        if elapsed < EMAIL_CODE_RESEND_SECONDS:
+            return {"status": "cooldown", "retry_after": int(EMAIL_CODE_RESEND_SECONDS - elapsed)}
+
+    code = f"{secrets.randbelow(1000000):06d}"
+    expires_at = now + timedelta(minutes=EMAIL_CODE_TTL_MINUTES)
+    try:
+        db.save_email_verification(email, hash_email_code(email, code), expires_at, now)
+    except Exception:
+        app.logger.exception("Could not persist email verification code")
+        return {"status": "failed", "error": "storage_error"}
+
+    subject, text, html = mailer.verification_email_content(code, EMAIL_CODE_TTL_MINUTES)
+    ok, error = mailer.send_email(email, subject, text, html)
+
+    if ok:
+        return {"status": "sent"}
+
+    if error == "not_configured" and EMAIL_DEV_MODE:
+        app.logger.warning("EMAIL_DEV_MODE: verification code for %s is %s", email, code)
+        return {"status": "sent", "dev_code": code}
+
+    app.logger.error("Verification email to %s failed: %s", email, error)
+    try:
+        db.delete_email_verification(email)
+    except Exception:
+        app.logger.exception("Could not clean up failed verification code")
+    return {"status": "failed", "error": error}
+
+
+def verification_payload(result, email):
+    payload = {
+        "success": False,
+        "code": "email_not_verified",
+        "requiresEmailVerification": True,
+        "email": email,
+        "message": "Мы отправили код подтверждения на вашу почту.",
+    }
+    if result.get("status") == "cooldown":
+        payload["retryAfter"] = result.get("retry_after", EMAIL_CODE_RESEND_SECONDS)
+        payload["message"] = "Код уже отправлен. Проверьте почту или запросите новый позже."
+    elif result.get("status") == "failed":
+        payload["message"] = "Не удалось отправить письмо. Попробуйте ещё раз позже."
+        payload["delivery"] = result.get("error", "unknown")
+    else:
+        payload["delivery"] = "sent"
+    if result.get("dev_code"):
+        payload["devCode"] = result["dev_code"]
+    return payload
+
+
+def begin_session(email):
+    session.clear()
+    session["email"] = email
+    session["email_verified"] = True
+    session["chat_token"] = secrets.token_urlsafe(32)
 
 
 def require_admin():
@@ -209,15 +296,34 @@ def register():
     if existing:
         return jsonify({"success": False, "message": "User already exists."}), 409
 
+    if email != ADMIN_EMAIL and not mailer.email_configured() and not EMAIL_DEV_MODE:
+        return jsonify({
+            "success": False,
+            "code": "email_service_not_configured",
+            "message": "Подтверждение почты недоступно: сервис отправки писем не настроен.",
+        }), 503
+
     # Keep the existing schema compatible, but never send the password from the browser.
     # New accounts store a Werkzeug hash; legacy accounts are migrated after successful login.
-    created = db.create_user(email, generate_password_hash(password), initial_user_data())
+    is_admin_account = email == ADMIN_EMAIL
+    created = db.create_user(
+        email,
+        generate_password_hash(password),
+        initial_user_data(),
+        email_verified=is_admin_account,
+    )
     if created is None:
         return jsonify({"success": False, "message": "Не удалось создать аккаунт."}), 502
+
+    if is_admin_account:
+        begin_session(email)
+        return jsonify({"success": True, "email": email, "isAdmin": True}), 201
+
     session.clear()
-    session["email"] = email
-    session["chat_token"] = secrets.token_urlsafe(32)
-    return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL}), 201
+    session["pending_email_verification"] = email
+    result = start_email_verification(email)
+    payload = verification_payload(result, email)
+    return jsonify(payload), 201
 
 
 @app.post("/api/auth/login")
@@ -246,10 +352,103 @@ def login():
 
     if not valid:
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
-    session.clear()
-    session["email"] = email
-    session["chat_token"] = secrets.token_urlsafe(32)
+
+    email_verified = bool(rows[0][3]) if len(rows[0]) > 3 else True
+    if not email_verified and email != ADMIN_EMAIL:
+        session.clear()
+        session["pending_email_verification"] = email
+        result = start_email_verification(email)
+        payload = verification_payload(result, email)
+        return jsonify(payload), 200 if result.get("status") in {"sent", "cooldown"} else 502
+    if email == ADMIN_EMAIL and not email_verified:
+        db.mark_email_verified(email)
+
+    begin_session(email)
     return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL}), 200
+
+
+@app.post("/api/auth/verify-email")
+def verify_email():
+    data = request.get_json(silent=True) or {}
+    email = clean_email(data.get("email")) or clean_email(session.get("pending_email_verification")) or current_email()
+    code = re.sub(r"\D", "", str(data.get("code") or ""))[:6]
+    if not email or len(code) != 6:
+        return jsonify({"success": False, "message": "Введите код из 6 цифр."}), 400
+
+    record = db.get_email_verification(email)
+    if not record:
+        return jsonify({
+            "success": False,
+            "code": "email_code_missing",
+            "requiresEmailVerification": True,
+            "message": "Код не найден или истёк. Запросите новый.",
+        }), 400
+
+    if record["expires_at"] <= datetime.now(timezone.utc):
+        db.delete_email_verification(email)
+        return jsonify({
+            "success": False,
+            "code": "email_code_expired",
+            "requiresEmailVerification": True,
+            "message": "Срок действия кода истёк. Запросите новый.",
+        }), 400
+
+    if record["attempts"] >= EMAIL_CODE_MAX_ATTEMPTS:
+        return jsonify({
+            "success": False,
+            "code": "email_code_locked",
+            "requiresEmailVerification": True,
+            "message": "Слишком много попыток. Запросите новый код.",
+        }), 429
+
+    if not hmac.compare_digest(record["code_hash"], hash_email_code(email, code)):
+        attempts = db.bump_email_verification_attempts(email)
+        remaining = max(0, EMAIL_CODE_MAX_ATTEMPTS - attempts)
+        return jsonify({
+            "success": False,
+            "code": "email_code_invalid",
+            "requiresEmailVerification": True,
+            "attemptsLeft": remaining,
+            "message": f"Неверный код. Осталось попыток: {remaining}.",
+        }), 400
+
+    db.mark_email_verified(email)
+    db.delete_email_verification(email)
+    begin_session(email)
+    return jsonify({
+        "success": True,
+        "email": email,
+        "isAdmin": email == ADMIN_EMAIL,
+        "isEmailVerified": True,
+    }), 200
+
+
+@app.post("/api/auth/resend-verification")
+def resend_verification():
+    email = clean_email(session.get("pending_email_verification")) or current_email()
+    data = request.get_json(silent=True) or {}
+    email = clean_email(data.get("email")) or email
+    if not email:
+        return jsonify({"success": False, "message": "Сначала войдите или зарегистрируйтесь."}), 401
+
+    result = start_email_verification(email)
+    if result.get("status") == "cooldown":
+        return jsonify({
+            "success": False,
+            "code": "email_code_cooldown",
+            "retryAfter": result.get("retry_after", EMAIL_CODE_RESEND_SECONDS),
+            "message": "Новый код можно запросить чуть позже.",
+        }), 429
+
+    payload = {
+        "success": result.get("status") == "sent",
+        "requiresEmailVerification": True,
+        "email": email,
+        "message": "Код отправлен повторно." if result.get("status") == "sent" else "Не удалось отправить письмо.",
+    }
+    if result.get("dev_code"):
+        payload["devCode"] = result["dev_code"]
+    return jsonify(payload), 200 if payload["success"] else 502
 
 
 @app.post("/api/auth/logout")

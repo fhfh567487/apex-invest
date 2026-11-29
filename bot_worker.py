@@ -204,6 +204,9 @@ def verify_login_neon(email, password):
     valid = check_password_hash(stored, password) if stored.startswith(("pbkdf2:", "scrypt:")) else stored == password
     if not valid:
         return {"error": "bad_password"}
+    email_verified = bool(row[3]) if len(row) > 3 else True
+    if not email_verified:
+        return {"error": "email_not_verified"}
     return {"ok": True, "username": row[0], "user_data": row[2]}
 
 # --- Handlers ---
