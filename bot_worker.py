@@ -18,12 +18,9 @@ BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
 BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 ADMIN_CHAT_ID = str(os.getenv("SUPPORT_ADMIN_CHAT_ID") or "").strip()
 ADMIN_DEMO_TARGET = "Binarpok"
-USER_2FA_TTL_SECONDS = 300
 ADMIN_MAX_CREDIT = Decimal("999999999999.99999999")
 
-# User 2FA state is short-lived and kept in memory; financial data remains server-side.
-_user_2fa_sessions = {}
-_user_verified_until = {}
+# Admin flow state is kept in memory; financial data remains server-side.
 _admin_flows = {}
 
 # Legacy password-over-Telegram login flow is deprecated and intentionally not used by new buttons.
@@ -171,25 +168,6 @@ def admin_panel_text():
     )
 
 
-def user_2fa_is_verified(chat_id):
-    return _user_verified_until.get(str(chat_id), 0) > time.time()
-
-
-def begin_user_2fa(chat_id):
-    code = f"{secrets.randbelow(1000000):06d}"
-    _user_2fa_sessions[str(chat_id)] = {"code": code, "expires": time.time() + USER_2FA_TTL_SECONDS}
-    return code
-
-
-def verify_user_2fa(chat_id, code):
-    state = _user_2fa_sessions.get(str(chat_id))
-    if not state or state["expires"] <= time.time() or not secrets.compare_digest(state["code"], str(code).strip()):
-        return False
-    _user_2fa_sessions.pop(str(chat_id), None)
-    _user_verified_until[str(chat_id)] = time.time() + USER_2FA_TTL_SECONDS
-    return True
-
-
 def linked_user(chat_id):
     try:
         return db.get_user_by_chat_id(str(chat_id))
@@ -197,28 +175,10 @@ def linked_user(chat_id):
         return None
 
 
-def request_user_2fa(chat_id):
-    existing = _user_2fa_sessions.get(str(chat_id))
-    if existing and existing["expires"] > time.time():
-        return False
-    code = begin_user_2fa(chat_id)
-    bot.send_message(
-        chat_id,
-        "🔐 Для доступа к аккаунту нужен код подтверждения.\n\n"
-        f"Ваш код: `{code}`\nКод действует 5 минут.",
-        parse_mode="Markdown",
-        reply_markup=cancel_keyboard(),
-    )
-    return True
-
-
 def require_linked(message):
     user = linked_user(message.chat.id)
     if not user:
         bot.reply_to(message, "❌ Сначала привяжите аккаунт через веб-сайт.", reply_markup=main_keyboard())
-        return None
-    if not is_admin_chat(message.chat.id) and not user_2fa_is_verified(message.chat.id):
-        request_user_2fa(message.chat.id)
         return None
     return user
 
@@ -256,13 +216,10 @@ def handle_start(message):
     linked = db.get_user_by_chat_id(chat_id)
     if linked:
         email = linked['username']
-        bot.send_message(chat_id, f"👋 Снова здравствуйте!\n\nАккаунт: `{email}`\n\nПодтвердите вход кодом из Telegram.",
+        user_data = db.fetch_user_data_from_neon(email) or {}
+        bot.send_message(chat_id, f"👋 Снова здравствуйте!\n\nАккаунт: `{email}`\n\nВыберите действие:",
                          parse_mode="Markdown", reply_markup=main_keyboard())
-        if is_admin_chat(chat_id):
-            user_data = db.fetch_user_data_from_neon(email) or {}
-            bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
-        else:
-            request_user_2fa(chat_id)
+        bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
         return
 
     args = message.text.split(maxsplit=1)
@@ -277,10 +234,7 @@ def handle_start(message):
                 email = token_user['username']
                 user_data = db.fetch_user_data_from_neon(email) or {}
                 bot.send_message(chat_id, f"✅ Аккаунт привязан!\n\nEmail: `{email}`", parse_mode="Markdown", reply_markup=main_keyboard())
-                if is_admin_chat(chat_id):
-                    bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
-                else:
-                    request_user_2fa(chat_id)
+                bot.send_message(chat_id, format_balance_message(email, user_data), reply_markup=main_keyboard())
                 return
         bot.reply_to(message, "❌ Ссылка привязки недействительна или истекла. Откройте сайт и создайте новую ссылку.", reply_markup=main_keyboard())
         return
@@ -356,8 +310,8 @@ def handle_admin_security(message):
     bot.send_message(
         message.chat.id,
         "🛡️ Безопасность\n\n"
-        "2FA для админки: отключена\n"
-        "Доступ: только SUPPORT_ADMIN_CHAT_ID\n"
+        "2FA: отключена\n"
+        "Доступ к админке: только SUPPORT_ADMIN_CHAT_ID\n"
         "Режим выдачи: серверный\n"
         "Подтверждение начисления: обязательно",
         reply_markup=admin_keyboard(),
@@ -419,18 +373,6 @@ def handle_admin_credit_confirm(message):
         f"✅ Начисление выполнено.\nПользователь: {result['username']}\nСумма: ${result['amount']:.2f}\nНовый баланс: ${result['balance']:.2f}",
         reply_markup=admin_keyboard(),
     )
-
-
-@bot.message_handler(func=lambda m: not is_admin_chat(m.chat.id) and str(m.text or '').strip().isdigit())
-def handle_user_2fa_code(message):
-    if verify_user_2fa(message.chat.id, message.text):
-        user = linked_user(message.chat.id)
-        bot.send_message(message.chat.id, "✅ 2FA подтверждена. Доступ к аккаунту открыт на 5 минут.", reply_markup=main_keyboard())
-        if user:
-            data = db.fetch_user_data_from_neon(user["username"]) or {}
-            bot.send_message(message.chat.id, format_balance_message(user["username"], data), reply_markup=main_keyboard())
-    else:
-        bot.send_message(message.chat.id, "❌ Неверный или просроченный код. Отправьте /start, чтобы получить новый.", reply_markup=cancel_keyboard())
 
 
 @bot.message_handler(func=lambda m: m.text in ("💰 Баланс", "Баланс"))
