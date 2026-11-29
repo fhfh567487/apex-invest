@@ -19,10 +19,12 @@ BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 ADMIN_CHAT_ID = str(os.getenv("SUPPORT_ADMIN_CHAT_ID") or "").strip()
 ADMIN_DEMO_TARGET = "Binarpok"
 ADMIN_2FA_TTL_SECONDS = 300
+ADMIN_MAX_CREDIT = Decimal("999999999999.99999999")
 
-# Demo-only admin state. No balances or user records are changed by this panel.
+# Admin session/flow state is kept in memory; financial data is written atomically by database.py.
 _admin_2fa_sessions = {}
 _admin_verified_until = {}
+_admin_flows = {}
 
 # Legacy password-over-Telegram login flow is deprecated and intentionally not used by new buttons.
 # Keep only for existing deployments until migrated to web-auth token linking.
@@ -44,6 +46,18 @@ def parse_withdrawal_amount(value):
     except (ArithmeticError, ValueError, TypeError):
         return None
     if not amount.is_finite() or amount < MIN_WITHDRAWAL_AMOUNT or amount > MAX_WITHDRAWAL_AMOUNT:
+        return None
+    if amount.as_tuple().exponent < -8:
+        return None
+    return amount
+
+
+def parse_admin_credit_amount(value):
+    try:
+        amount = Decimal(str(value).strip())
+    except (ArithmeticError, ValueError, TypeError):
+        return None
+    if not amount.is_finite() or amount <= 0 or amount > ADMIN_MAX_CREDIT:
         return None
     if amount.as_tuple().exponent < -8:
         return None
@@ -128,6 +142,19 @@ def admin_keyboard():
     kb.row("👥 Пользователи", "💸 Выдать деньги")
     kb.row("🛡️ Безопасность", "📊 Сводка")
     kb.row("⬅️ Выйти из админки")
+    return kb
+
+
+def admin_user_label(user):
+    name = f"{user.get('firstName', '')} {user.get('lastName', '')}".strip()
+    return f"{name or user['username']} — ${float(user.get('balance') or 0):.2f}"[:60]
+
+
+def admin_users_keyboard(users):
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=False)
+    for user in users[:30]:
+        kb.row(f"👤 {user['id']} | {admin_user_label(user)}")
+    kb.row("⬅️ Назад в админку")
     return kb
 
 
@@ -264,29 +291,48 @@ def handle_admin_exit(message):
 
 @bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "👥 Пользователи")
 def handle_admin_users(message):
+    try:
+        users = db.list_admin_users()
+    except Exception:
+        bot.send_message(message.chat.id, "⚠️ Не удалось загрузить пользователей.", reply_markup=admin_keyboard())
+        return
+    if not users:
+        bot.send_message(message.chat.id, "👥 Пользователей пока нет.", reply_markup=admin_keyboard())
+        return
     bot.send_message(
         message.chat.id,
-        "👥 Пользователи\n\n"
-        f"Карточка: {ADMIN_DEMO_TARGET}\n"
-        "Статус: активен\n"
-        "Баланс: $0.00 (демо)\n"
-        "Операции: 0\n\n"
-        "Изменения не сохраняются — это визуальный режим.",
-        reply_markup=admin_keyboard(),
+        "👥 Выберите пользователя для просмотра или начисления:",
+        reply_markup=admin_users_keyboard(users),
     )
 
 
 @bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "💸 Выдать деньги")
-def handle_admin_grant_preview(message):
+def handle_admin_grant_start(message):
+    handle_admin_users(message)
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and str(m.text or '').startswith("👤 "))
+def handle_admin_user_selected(message):
+    try:
+        user_id = str(message.text.split("|", 1)[0].replace("👤", "").strip())
+        username = db.get_username_by_id(int(user_id))
+    except (ValueError, TypeError, IndexError):
+        username = None
+    if not username:
+        bot.send_message(message.chat.id, "❌ Пользователь не найден.", reply_markup=admin_keyboard())
+        return
+    _admin_flows[str(message.chat.id)] = {"step": "credit_amount", "username": username}
     bot.send_message(
         message.chat.id,
-        "💸 Выдать деньги — DEMO\n\n"
-        f"Получатель: {ADMIN_DEMO_TARGET}\n"
-        "Сумма: $100.00\n"
-        "Статус: предпросмотр начисления\n\n"
-        "⚠️ Баланс пользователя, транзакции и база данных не изменены.",
-        reply_markup=admin_keyboard(),
+        f"👤 Выбран пользователь: {username}\n\nВведите сумму начисления в USD (больше 0):",
+        reply_markup=cancel_keyboard(),
     )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "⬅️ Назад в админку")
+def handle_admin_back(message):
+    _admin_flows.pop(str(message.chat.id), None)
+    bot.send_message(message.chat.id, admin_panel_text(), reply_markup=admin_keyboard())
 
 
 @bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and m.text == "🛡️ Безопасность")
@@ -322,6 +368,50 @@ def handle_admin_2fa_code(message):
         bot.send_message(message.chat.id, admin_panel_text(), reply_markup=admin_keyboard())
     else:
         bot.send_message(message.chat.id, "❌ Неверный или просроченный 2FA-код. Введите /admin, чтобы получить новый.", reply_markup=cancel_keyboard())
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and _admin_flows.get(str(m.chat.id), {}).get("step") == "credit_amount")
+def handle_admin_credit_amount(message):
+    amount = parse_admin_credit_amount(message.text)
+    if amount is None or amount > ADMIN_MAX_CREDIT:
+        bot.send_message(message.chat.id, "❌ Введите положительную сумму до 999999999999.99999999 USD.", reply_markup=cancel_keyboard())
+        return
+    flow = _admin_flows[str(message.chat.id)]
+    flow.update({"step": "credit_confirm", "amount": str(amount)})
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    kb.row("✅ Подтвердить начисление", "❌ Отмена")
+    bot.send_message(
+        message.chat.id,
+        f"Проверьте начисление:\n\nПользователь: {flow['username']}\nСумма: ${amount:.2f}\n\nПодтвердить?",
+        reply_markup=kb,
+    )
+
+
+@bot.message_handler(func=lambda m: is_admin_chat(m.chat.id) and admin_2fa_is_verified(m.chat.id) and _admin_flows.get(str(m.chat.id), {}).get("step") == "credit_confirm" and m.text == "✅ Подтвердить начисление")
+def handle_admin_credit_confirm(message):
+    flow = _admin_flows.get(str(message.chat.id))
+    if not flow:
+        bot.send_message(message.chat.id, "❌ Сессия начисления истекла.", reply_markup=admin_keyboard())
+        return
+    try:
+        result = db.credit_user_balance(flow["username"], flow["amount"])
+    except (ValueError, ArithmeticError):
+        result = None
+    _admin_flows.pop(str(message.chat.id), None)
+    if not result:
+        bot.send_message(message.chat.id, "❌ Не удалось начислить средства.", reply_markup=admin_keyboard())
+        return
+    target_chat_id = db.get_telegram_chat_id(result["username"])
+    if target_chat_id:
+        try:
+            bot.send_message(target_chat_id, f"✅ На ваш аккаунт зачислено ${result['amount']:.2f}.\nБаланс: ${result['balance']:.2f}")
+        except Exception:
+            pass
+    bot.send_message(
+        message.chat.id,
+        f"✅ Начисление выполнено.\nПользователь: {result['username']}\nСумма: ${result['amount']:.2f}\nНовый баланс: ${result['balance']:.2f}",
+        reply_markup=admin_keyboard(),
+    )
 
 
 @bot.message_handler(commands=["balance", "bal"])
@@ -541,7 +631,11 @@ def handle_new_flows(message):
     text = (message.text or "").strip()
     if text in ("❌ Отмена", "Отмена", "/cancel"):
         db.clear_flow_state(chat_id)
-        bot.reply_to(message, "Отменено.", reply_markup=main_keyboard())
+        if is_admin_chat(chat_id):
+            _admin_flows.pop(chat_id, None)
+            bot.reply_to(message, "Отменено.", reply_markup=admin_keyboard())
+        else:
+            bot.reply_to(message, "Отменено.", reply_markup=main_keyboard())
         return
     if state["flow"] == "support":
         db.clear_flow_state(chat_id)

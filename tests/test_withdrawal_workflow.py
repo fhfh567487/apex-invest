@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 os.environ.setdefault("USER_BOT_TOKEN", "123456:TEST_TOKEN")
-from bot_worker import parse_withdrawal_amount  # noqa: E402
+from bot_worker import parse_admin_credit_amount, parse_withdrawal_amount  # noqa: E402
 
 
 ALLOWED_METHODS = {"USDT", "BTC", "Bank Card"}
@@ -20,6 +20,14 @@ def can_confirm_withdrawal(*, status, chat_id, request_chat_id, token_hash, requ
         and token_hash == request_token_hash
         and expires_at > now
     )
+
+
+def test_admin_credit_amount_requires_positive_finite_value():
+    assert parse_admin_credit_amount("0") is None
+    assert parse_admin_credit_amount("-1") is None
+    assert parse_admin_credit_amount("NaN") is None
+    assert parse_admin_credit_amount("10.123456789") is None
+    assert parse_admin_credit_amount("100.50") == Decimal("100.50")
 
 
 def test_amount_validation_rejects_invalid_and_out_of_range_values():

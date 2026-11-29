@@ -301,6 +301,97 @@ def update_user_data(email, user_data):
         return row
 
 
+def list_admin_users():
+    """Return the minimal user list needed by the protected Telegram admin flow."""
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT id148877, username, user_data FROM tradepiramid ORDER BY created_at DESC"
+        ).fetchall()
+    users = []
+    for user_id, username, user_data in rows:
+        data = _json_value(user_data)
+        users.append({
+            "id": str(user_id),
+            "username": username,
+            "firstName": str(data.get("firstName") or "")[:64],
+            "lastName": str(data.get("lastName") or "")[:64],
+            "balance": data.get("balance", 0),
+        })
+    return users
+
+
+def get_username_by_id(user_id):
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT username FROM tradepiramid WHERE id148877 = %s LIMIT 1",
+            (int(user_id),),
+        ).fetchone()
+    return row[0] if row else None
+
+
+def get_telegram_chat_id(username):
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT telegram_chat_id FROM telegram_users WHERE username = %s LIMIT 1",
+            (username.strip().lower(),),
+        ).fetchone()
+    return row[0] if row else None
+
+
+def credit_user_balance(email, amount, method="Admin manual credit"):
+    """Atomically credit a user's balance and append a server-side transaction."""
+    from decimal import Decimal, InvalidOperation
+    from datetime import datetime, timezone
+
+    try:
+        credit = Decimal(str(amount))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("Invalid amount")
+    if not credit.is_finite() or credit <= 0 or credit.as_tuple().exponent < -8:
+        raise ValueError("Invalid amount")
+
+    username = email.strip().lower()
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT user_data FROM tradepiramid WHERE username = %s FOR UPDATE",
+            (username,),
+        ).fetchone()
+        if not row:
+            return None
+        data = _json_value(row[0])
+        try:
+            current_balance = Decimal(str(data.get("balance", 0) or 0))
+        except (InvalidOperation, TypeError, ValueError):
+            current_balance = Decimal("0")
+        if not current_balance.is_finite():
+            current_balance = Decimal("0")
+
+        now = datetime.now(timezone.utc)
+        transaction = {
+            "type": "DEPOSIT",
+            "amount": float(credit),
+            "method": method[:64],
+            "details": "Admin credit",
+            "status": "Completed",
+            "date": now.strftime("%d.%m.%Y"),
+            "createdAt": now.isoformat(),
+            "adminGranted": True,
+        }
+        transactions = data.get("transactions")
+        if not isinstance(transactions, list):
+            transactions = []
+        data["transactions"] = [transaction, *transactions]
+        data["balance"] = float(current_balance + credit)
+        data["totalInvested"] = float(Decimal(str(data.get("totalInvested", 0) or 0)) + credit)
+
+        saved = connection.execute(
+            "UPDATE tradepiramid SET user_data = %s::jsonb WHERE username = %s RETURNING username",
+            (json.dumps(data), username),
+        ).fetchone()
+        connection.commit()
+        return {"username": saved[0], "amount": float(credit), "balance": data["balance"]}
+
+
 def update_user_data_fields(email, fields):
     """Merge only server-approved profile/KYC fields into the existing JSON document."""
     with get_connection() as connection:
