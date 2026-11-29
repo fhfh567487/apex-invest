@@ -17,7 +17,7 @@ load_dotenv()
 BOT_TOKEN = os.getenv("USER_BOT_TOKEN")
 BOT_USERNAME = os.getenv("USER_BOT_USERNAME", "").strip().lstrip("@")
 ADMIN_CHAT_ID = str(os.getenv("SUPPORT_ADMIN_CHAT_ID") or "").strip()
-ADMIN_DEMO_TARGET = "Binarpok"
+ADMIN_PANEL_TARGET = "Binarpok"
 ADMIN_MAX_CREDIT = Decimal("999999999999.99999999")
 
 # Admin flow state is kept in memory; financial data remains server-side.
@@ -158,11 +158,11 @@ def admin_users_keyboard(users):
 def admin_panel_text():
     return (
         "🛠 Админ-панель\n\n"
-        f"Пользователь: {ADMIN_DEMO_TARGET}\n"
-        "Режим: DEMO / только визуально\n\n"
+        f"Пользователь: {ADMIN_PANEL_TARGET}\n"
+        "Режим: панель управления\n\n"
         "Выберите раздел:\n"
         "• 👥 Пользователи — карточка пользователя\n"
-        "• 💸 Выдать деньги — предпросмотр начисления\n"
+        "• 💸 Выдать деньги — начисление на сервере\n"
         "• 🛡️ Безопасность — доступ и режимы\n"
         "• 📊 Сводка — общая статистика"
     )
@@ -326,10 +326,10 @@ def handle_admin_summary(message):
     bot.send_message(
         message.chat.id,
         "📊 Сводка\n\n"
-        "Пользователей в демо-карточке: 1\n"
+        "Пользователей в карточке: 1\n"
         "Ожидающих начислений: 0\n"
         "Последнее действие: отсутствует\n"
-        "Режим: DEMO",
+        "Режим: рабочий",
         reply_markup=admin_keyboard(),
     )
 

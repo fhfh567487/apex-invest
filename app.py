@@ -49,11 +49,11 @@ if not TELEGRAM_WEBHOOK_SECRET and USER_BOT_TOKEN:
     TELEGRAM_WEBHOOK_SECRET = hashlib.sha256(USER_BOT_TOKEN.encode("utf-8")).hexdigest()[:32]
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
 app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
-# KYC images are stored in the demo JSON document as Base64. The payload limit
+# KYC images are stored in the user JSON document as Base64. The payload limit
 # must be larger than the 4 MB decoded image limit after Base64 expansion.
 MAX_USER_DATA_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
-# Demo-only KYC mode selected for this project. This confirms that the form
+# Automatic KYC approval mode selected for this project. This confirms that the form
 # was submitted; it does not verify identity or document authenticity.
 KYC_AUTO_APPROVE = os.getenv("KYC_AUTO_APPROVE", "true").strip().lower() in {"1", "true", "yes", "on"}
 PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
@@ -559,8 +559,8 @@ def save_user_data():
         if kyc.get("fileData") and not valid_image_data_url(kyc.get("fileData")):
             return jsonify({"success": False, "message": "Invalid KYC document image."}), 400
         if KYC_AUTO_APPROVE:
-            # Explicitly mark this as demo auto-approval after validation.
-            user_data["kyc"] = {**kyc, "status": "verified", "demoAutoApproved": True}
+            # Explicitly mark this as automatic approval after validation.
+            user_data["kyc"] = {**kyc, "status": "verified", "autoApproved": True}
     saved = db.update_user_data_fields(email, user_data)
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502

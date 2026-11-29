@@ -223,7 +223,7 @@ def test_display_name_uses_profile_name_and_masks_email():
     assert display_name_for({}, "investor99@example.com") == "in***99"
 
 
-def test_demo_kyc_submission_is_auto_verified_and_persisted(client, monkeypatch):
+def test_kyc_submission_is_auto_verified_and_persisted(client, monkeypatch):
     saved_fields = {}
 
     with client.session_transaction() as flask_session:
@@ -247,4 +247,4 @@ def test_demo_kyc_submission_is_auto_verified_and_persisted(client, monkeypatch)
 
     assert response.status_code == 200
     assert response.get_json()["user_data"]["kyc"]["status"] == "verified"
-    assert response.get_json()["user_data"]["kyc"]["demoAutoApproved"] is True
+    assert response.get_json()["user_data"]["kyc"]["autoApproved"] is True

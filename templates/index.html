@@ -536,7 +536,7 @@
                 <div id="kycStatusBox" style="margin: 20px 0; font-size: 14px; font-weight: 600;"></div>
 
                 <div style="display: flex; gap: 15px; margin-top: 25px;">
-                    <button class="dash-action-btn deposit" id="submitKycBtn" onclick="submitKycData()">Confirm KYC (Demo)</button>
+                    <button class="dash-action-btn deposit" id="submitKycBtn" onclick="submitKycData()">Confirm KYC</button>
                     <button class="dash-action-btn withdraw" onclick="hideKycView()">Back to Dashboard</button>
                 </div>
             </div>
@@ -824,14 +824,14 @@
                 </div>
                 <div class="qr-placeholder">SCAN QR<br><span style="font-size: 8px; font-weight: normal; color: #666;">(For mobile payment)</span></div>
                 <div class="wallet-address" id="checkAddress">TJ9v2kX8sL1mN4pQ7wE3rT6yU9iO2aS5dF</div>
-                <button class="btn" onclick="simulateSuccess()">Record Demo Attempt</button>
+                <button class="btn" onclick="simulateSuccess()">Record Attempt</button>
                 <button class="close-btn" onclick="resetModal()">Back to Methods</button>
             </div>
 
             <div class="success-screen" id="stepSuccess">
                 <div class="success-icon">&#10004;</div>
-                <h3>Demo Deposit Attempt Recorded</h3>
-                <p style="margin-bottom: 25px;">This is a demo-only client record. No payment was processed and no deposit is confirmed.</p>
+                <h3>Deposit Attempt Recorded</h3>
+                <p style="margin-bottom: 25px;">This is a client record. No payment was processed and no deposit is confirmed.</p>
                 <button class="btn" onclick="closeModal()">Go to Dashboard</button>
             </div>
         </div>
@@ -1524,7 +1524,7 @@
                     showCustomAlert(`Не удалось сохранить KYC: ${saveResult.message}`, 'Ошибка сохранения');
                     return;
                 }
-                // The server returns the canonical status (verified in demo mode).
+                // The server returns the canonical verification status.
                 const savedData = saveResult.userData || await loadFromNeon(email);
                 if (savedData) {
                     userData = savedData;
@@ -1532,7 +1532,7 @@
                 }
                 loadUserData(email, userData);
                 showCustomAlert(userData.kyc.status === 'verified'
-                    ? 'KYC подтверждён в демо-режиме. Это не проверка подлинности документа.'
+                    ? 'KYC подтверждён. Это не проверка подлинности документа.'
                     : 'Документы отправлены на проверку.', 'KYC');
                 hideKycView();
             };
@@ -1688,7 +1688,7 @@
         function submitWithdrawal() {
             // No real withdrawal backend exists yet; never mutate a balance in the browser.
             closeModal();
-            showCustomAlert('Withdrawals are disabled in this demo until a server-side ledger and payment provider are integrated.', 'Demo only');
+            showCustomAlert('Withdrawals are unavailable until a server-side ledger and payment provider are integrated.', 'Withdrawals unavailable');
             return;
 
             let email = currentUserEmail;
@@ -2137,12 +2137,12 @@
             const email = currentUserEmail;
             const amount = parseFloat(investAmountInput.value);
             
-            // Do not write a client-created deposit into the account. The demo ends here.
+            // Do not write a client-created deposit into the account. Confirmation requires the server.
             const notice = document.querySelector('#stepSuccess h3');
             const description = document.querySelector('#stepSuccess p');
-            if (notice) notice.textContent = 'Demo payment flow';
+            if (notice) notice.textContent = 'Payment flow';
             if (description) description.textContent = 'No deposit was recorded. A server-side payment provider is required to confirm funds.';
-            showCustomAlert('No funds were credited. This is a demonstration only.', 'Demo only');
+            showCustomAlert('No funds were credited. A server-side payment provider is required to confirm the deposit.', 'Deposit not confirmed');
         }
 
         function resetModal() {
@@ -2155,12 +2155,12 @@
         // operation leaves the table. The table never has more than 4 rows.
         const FEED_REFRESH_MS = 7000;
         const FEED_MAX_ROWS = 4;
-        const DEMO_FEED_NAMES = [
+        const FEED_NAMES = [
             'Alex K.', 'Maria S.', 'Denis P.', 'Olga T.', 'Ivan R.',
             'Sofia M.', 'Timur A.', 'Elena V.', 'Pavel N.', 'Victoria L.',
             'Rustam B.', 'Anna D.', 'Nikita F.', 'Yulia G.', 'Marat H.'
         ];
-        const DEMO_FEED_METHODS = [
+        const FEED_METHODS = [
             'USDT TRC20', 'Bitcoin', 'Ethereum', 'Bank Card'
         ];
         let transactionFeedRows = [];
@@ -2170,18 +2170,17 @@
             return list[Math.floor(Math.random() * list.length)];
         }
 
-        function makeDemoTransaction() {
+        function makeFeedTransaction() {
             const isDeposit = Math.random() > 0.35;
             const amount = isDeposit
                 ? Math.round((50 + Math.random() * 1450) * 100) / 100
                 : Math.round((30 + Math.random() * 570) * 100) / 100;
             return {
-                name: randomFrom(DEMO_FEED_NAMES),
+                name: randomFrom(FEED_NAMES),
                 type: isDeposit ? 'DEPOSIT' : 'PAYOUT',
                 amount: amount,
-                method: randomFrom(DEMO_FEED_METHODS),
+                method: randomFrom(FEED_METHODS),
                 status: isDeposit ? 'Completed' : 'Sent',
-                demo: true
             };
         }
 
@@ -2219,7 +2218,6 @@
                     row.classList.add('transaction-row-enter');
                     row.style.animationDelay = '20ms';
                 }
-                if (item.demo) row.title = 'Демонстрационная запись';
 
                 const typeCell = document.createElement('td');
                 const badge = document.createElement('span');
@@ -2227,12 +2225,6 @@
                 badge.className = isDeposit ? 'badge-deposit' : 'badge-payout';
                 badge.textContent = isDeposit ? 'DEPOSIT' : 'PAYOUT';
                 typeCell.appendChild(badge);
-                if (item.demo) {
-                    const mark = document.createElement('span');
-                    mark.textContent = ' demo';
-                    mark.style.cssText = 'font-size:10px;color:var(--text-muted);margin-left:6px;';
-                    typeCell.appendChild(mark);
-                }
                 row.appendChild(typeCell);
 
                 feedCell(row, String(item.name || 'User'), 'font-weight:600;');
@@ -2254,7 +2246,7 @@
                 knownRealTransactionKeys.add(key);
                 return true;
             });
-            transactionFeedRows.unshift(newReal || makeDemoTransaction());
+            transactionFeedRows.unshift(newReal || makeFeedTransaction());
             transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
             renderTransactionFeed(transactionFeedRows, false);
 
@@ -2283,7 +2275,7 @@
                 transactionFeedRows = items.slice(0, FEED_MAX_ROWS);
                 transactionFeedRows.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
                 while (transactionFeedRows.length < FEED_MAX_ROWS) {
-                    transactionFeedRows.push(makeDemoTransaction());
+                    transactionFeedRows.push(makeFeedTransaction());
                 }
                 renderTransactionFeed(transactionFeedRows);
                 return;

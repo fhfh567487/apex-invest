@@ -343,6 +343,14 @@ def get_recent_transactions(limit=8):
         for position, tx in enumerate(transactions):
             if not isinstance(tx, dict):
                 continue
+            # Manual administrator credits are private account adjustments.
+            # Keep them in the user's own history, but never expose them in the
+            # public activity feed after a page refresh.
+            if tx.get("adminGranted") is True:
+                continue
+            method = str(tx.get("method") or "").strip().lower()
+            if method in {"admin manual credit", "ручной кредит администратора"}:
+                continue
             tx_type = str(tx.get("type") or "").upper()
             if tx_type not in {"DEPOSIT", "WITHDRAWAL", "PAYOUT"}:
                 continue
