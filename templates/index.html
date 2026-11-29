@@ -44,23 +44,23 @@
             isolation: isolate;
             text-align: center;
             padding: 60px 15px 40px;
-            background: radial-gradient(circle at center top, rgba(0,255,136,0.1) 0%, transparent 70%);
+            background: radial-gradient(circle at center top, rgba(0,255,136,0.08) 0%, transparent 70%);
         }
         .hero::before {
             content: '';
             position: absolute;
             z-index: -1;
             top: 0;
-            bottom: -24px;
+            bottom: -95px;
             left: 50%;
             width: 100vw;
             transform: translateX(-50%);
             pointer-events: none;
             background:
-                radial-gradient(ellipse 48% 90% at 50% 0%, rgba(0,255,136,.18) 0%, rgba(0,168,126,.10) 38%, transparent 76%),
-                linear-gradient(90deg, #0b1121 0%, #0b1b29 24%, #0b302a 50%, #0b1b29 76%, #0b1121 100%);
-            border-bottom: 1px solid rgba(0,255,136,.08);
-            box-shadow: inset 0 -50px 80px rgba(7,10,21,.4);
+                radial-gradient(ellipse 52% 74% at 50% 0%, rgba(0,255,136,.13) 0%, rgba(0,166,124,.07) 36%, transparent 72%),
+                linear-gradient(180deg, #0b1624 0%, #0b1c29 34%, #0b2428 62%, rgba(11,24,35,0) 100%);
+            border-bottom: 0;
+            box-shadow: inset 0 -90px 100px rgba(7,10,21,.68);
         }
         .hero h1 { font-size: clamp(28px, 6vw, 48px); margin-bottom: 15px; font-weight: 800; background: linear-gradient(to right, #ffffff, #a0aec0); -webkit-background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.2; }
         .hero h1 span { background: linear-gradient(45deg, var(--accent), #00cc6a); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 20px rgba(0, 255, 136, 0.2); }
