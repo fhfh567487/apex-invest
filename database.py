@@ -2,6 +2,7 @@ import json
 import os
 from contextlib import contextmanager
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import psycopg
@@ -9,6 +10,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")
+# Fail fast when the database host is unreachable. Without an explicit timeout
+# psycopg waits for the OS TCP timeout (minutes), and the web process never
+# binds its port, so the site and the Telegram webhook look "dead".
+DB_CONNECT_TIMEOUT = int(os.getenv("DB_CONNECT_TIMEOUT", "5") or "5")
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS tradepiramid (
@@ -77,7 +82,7 @@ CREATE INDEX IF NOT EXISTS withdrawal_requests_user_idx ON withdrawal_requests (
 def get_connection():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not configured")
-    with psycopg.connect(DATABASE_URL) as connection:
+    with psycopg.connect(DATABASE_URL, connect_timeout=DB_CONNECT_TIMEOUT) as connection:
         yield connection
 
 
@@ -85,6 +90,25 @@ def init_db():
     with get_connection() as connection:
         connection.execute(SCHEMA_SQL)
         connection.commit()
+    # The ledger owns balances and must exist before any money operation.
+    import ledger
+
+    ledger.init_schema()
+
+
+def initial_user_data():
+    """Shape of a fresh account document. Money fields are owned by the ledger."""
+    return {
+        "balance": 0,
+        "totalInvested": 0,
+        "totalProfit": 0,
+        "activeDeposits": 0,
+        "transactions": [],
+        "firstName": "",
+        "lastName": "",
+        "telegram": "",
+        "kyc": {"status": "none", "docType": "", "docNumber": "", "fileData": ""},
+    }
 
 
 def _json_value(value):
@@ -291,10 +315,44 @@ def get_support_history(session_id):
         return [{"id": r[0], "session_id": r[1], "sender": r[2], "text": r[3], "image": r[4], "created_at": r[5].isoformat()} for r in rows]
 
 
+def _apply_ledger_overlay(user_data, email):
+    """Replace legacy JSON money fields with the authoritative ledger values."""
+    if not isinstance(user_data, dict):
+        return user_data
+    try:
+        import ledger
+
+        summary = ledger.get_summary(email)
+        transactions = ledger.get_transactions(email)
+    except Exception:
+        # A ledger failure must not expose numbers stored in the JSON document:
+        # those were client-managed and cannot be trusted as money.
+        user_data["balance"] = 0
+        user_data["reserved"] = 0
+        user_data["available"] = 0
+        user_data["totalProfit"] = 0
+        user_data["totalInvested"] = 0
+        user_data["activeDeposits"] = 0
+        return user_data
+    legacy = user_data.get("transactions") if isinstance(user_data.get("transactions"), list) else []
+    merged = transactions + [tx for tx in legacy if isinstance(tx, dict)]
+    merged.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+    user_data["balance"] = float(summary["balance"])
+    user_data["reserved"] = float(summary["reserved"])
+    user_data["available"] = float(summary["available"])
+    user_data["totalProfit"] = float(summary["total_profit"])
+    user_data["totalInvested"] = float(summary["total_invested"])
+    user_data["activeDeposits"] = int(summary["active_deposits"])
+    user_data["transactions"] = merged[:50]
+    return user_data
+
+
 def fetch_user_data_from_neon(email):
     with get_connection() as connection:
         row = connection.execute("SELECT user_data FROM tradepiramid WHERE username = %s LIMIT 1", (email.strip().lower(),)).fetchone()
-        return _json_value(row[0]) if row else None
+    if not row:
+        return None
+    return _apply_ledger_overlay(_json_value(row[0]), email)
 
 
 def display_name_for(user_data, email):
@@ -325,15 +383,40 @@ def _transaction_sort_key(value):
 
 
 def get_recent_transactions(limit=8):
-    """Newest real deposit/withdrawal entries across all users."""
+    """Newest real deposit/withdrawal entries across all users.
+
+    Table-backed movements (deposits, withdrawals) are the primary source; the
+    legacy JSON transaction list is still merged in for older accounts.
+    """
     limit = max(1, min(int(limit or 8), 50))
     with get_connection() as connection:
         rows = connection.execute(
             """SELECT username, user_data FROM tradepiramid
                WHERE jsonb_typeof(user_data -> 'transactions') = 'array'"""
         ).fetchall()
+        table_rows = connection.execute(
+            """SELECT 'DEPOSIT' AS kind, d.username, d.amount, d.method, d.status, d.created_at
+               FROM deposits d WHERE d.status = 'confirmed'
+               UNION ALL
+               SELECT 'WITHDRAWAL', w.username, w.amount, w.method, w.status, w.created_at
+               FROM withdrawal_requests w WHERE w.status IN ('confirmed', 'paid')
+               ORDER BY created_at DESC LIMIT 100"""
+        ).fetchall()
 
+    profiles = {username: _json_value(user_data) for username, user_data in rows}
     items = []
+    status_labels = {"confirmed": "Completed", "paid": "Paid"}
+    for kind, username, amount, method, status, created_at in table_rows:
+        items.append({
+            "name": display_name_for(profiles.get(username), username),
+            "type": kind,
+            "amount": round(float(Decimal(amount)), 2),
+            "method": str(method or "")[:64],
+            "status": status_labels.get(status, str(status or "")[:32]),
+            "date": created_at.strftime("%d.%m.%Y") if created_at else "",
+            "_sort": (created_at.timestamp() if created_at else 0.0, 0),
+        })
+
     for username, user_data in rows:
         data = _json_value(user_data)
         transactions = data.get("transactions")
@@ -390,17 +473,20 @@ def list_admin_users():
     """Return the minimal user list needed by the protected Telegram admin flow."""
     with get_connection() as connection:
         rows = connection.execute(
-            "SELECT id148877, username, user_data FROM tradepiramid ORDER BY created_at DESC"
+            """SELECT t.id148877, t.username, t.user_data, COALESCE(a.balance, 0)
+               FROM tradepiramid t
+               LEFT JOIN accounts a ON a.username = t.username
+               ORDER BY t.created_at DESC"""
         ).fetchall()
     users = []
-    for user_id, username, user_data in rows:
+    for user_id, username, user_data, balance in rows:
         data = _json_value(user_data)
         users.append({
             "id": str(user_id),
             "username": username,
             "firstName": str(data.get("firstName") or "")[:64],
             "lastName": str(data.get("lastName") or "")[:64],
-            "balance": data.get("balance", 0),
+            "balance": float(balance or 0),
         })
     return users
 
@@ -424,57 +510,10 @@ def get_telegram_chat_id(username):
 
 
 def credit_user_balance(email, amount, method="Admin manual credit"):
-    """Atomically credit a user's balance and append a server-side transaction."""
-    from decimal import Decimal, InvalidOperation
-    from datetime import datetime, timezone
+    """Credit a user through the ledger (kept for the existing bot call site)."""
+    import ledger
 
-    try:
-        credit = Decimal(str(amount))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ValueError("Invalid amount")
-    if not credit.is_finite() or credit <= 0 or credit.as_tuple().exponent < -8:
-        raise ValueError("Invalid amount")
-
-    username = email.strip().lower()
-    with get_connection() as connection:
-        row = connection.execute(
-            "SELECT user_data FROM tradepiramid WHERE username = %s FOR UPDATE",
-            (username,),
-        ).fetchone()
-        if not row:
-            return None
-        data = _json_value(row[0])
-        try:
-            current_balance = Decimal(str(data.get("balance", 0) or 0))
-        except (InvalidOperation, TypeError, ValueError):
-            current_balance = Decimal("0")
-        if not current_balance.is_finite():
-            current_balance = Decimal("0")
-
-        now = datetime.now(timezone.utc)
-        transaction = {
-            "type": "DEPOSIT",
-            "amount": float(credit),
-            "method": method[:64],
-            "details": "Admin credit",
-            "status": "Completed",
-            "date": now.strftime("%d.%m.%Y"),
-            "createdAt": now.isoformat(),
-            "adminGranted": True,
-        }
-        transactions = data.get("transactions")
-        if not isinstance(transactions, list):
-            transactions = []
-        data["transactions"] = [transaction, *transactions]
-        data["balance"] = float(current_balance + credit)
-        data["totalInvested"] = float(Decimal(str(data.get("totalInvested", 0) or 0)) + credit)
-
-        saved = connection.execute(
-            "UPDATE tradepiramid SET user_data = %s::jsonb WHERE username = %s RETURNING username",
-            (json.dumps(data), username),
-        ).fetchone()
-        connection.commit()
-        return {"username": saved[0], "amount": float(credit), "balance": data["balance"]}
+    return ledger.credit_adjustment(email, amount, reference=method)
 
 
 def update_user_data_fields(email, fields):
@@ -527,19 +566,30 @@ def clear_flow_state(chat_id):
 
 
 def create_withdrawal_request(username, chat_id, amount, destination, method, token_hash, expires_at):
+    """Create the request and reserve its amount in one transaction.
+
+    Raises ``ledger.InsufficientFunds`` when the available balance cannot cover
+    the amount; a request is never stored without a matching reservation.
+    """
+    import ledger
+
+    username = username.strip().lower()
+    money = ledger.parse_amount(amount, minimum=ledger.MIN_WITHDRAWAL)
     with get_connection() as connection:
+        ledger.reserve_withdrawal(connection, username, money, reference=f"withdrawal:{chat_id}")
         row = connection.execute(
             """INSERT INTO withdrawal_requests
                (username, chat_id, amount, destination, method, status, confirmation_token_hash, expires_at)
                VALUES (%s, %s, %s, %s, %s, 'pending_confirmation', %s, %s)
                RETURNING id, created_at, expires_at""",
-            (username.strip().lower(), str(chat_id), amount, destination, method, token_hash, expires_at),
+            (username, str(chat_id), money, destination, method, token_hash, expires_at),
         ).fetchone()
         connection.commit()
         return row
 
 
 def confirm_withdrawal_request(request_id, chat_id, token_hash):
+    """Confirm a pending request. Money stays reserved until the payout."""
     with get_connection() as connection:
         row = connection.execute(
             """UPDATE withdrawal_requests SET status = 'confirmed', updated_at = NOW()
@@ -553,16 +603,103 @@ def confirm_withdrawal_request(request_id, chat_id, token_hash):
 
 
 def cancel_withdrawal_request(request_id, chat_id, token_hash):
+    """Cancel a request and release its reservation."""
+    import ledger
+
     with get_connection() as connection:
         row = connection.execute(
             """UPDATE withdrawal_requests SET status = 'cancelled', updated_at = NOW()
                WHERE id = %s AND chat_id = %s AND confirmation_token_hash = %s
                  AND status = 'pending_confirmation' AND expires_at > NOW()
-               RETURNING id""",
+               RETURNING id, username, amount""",
             (request_id, str(chat_id), token_hash),
         ).fetchone()
+        if row:
+            ledger.release_withdrawal(connection, row[1], row[2], reference=f"withdrawal:{row[0]}")
         connection.commit()
         return row
+
+
+def expire_withdrawal_requests():
+    """Release reservations of requests that were never confirmed in time."""
+    import ledger
+
+    with get_connection() as connection:
+        rows = connection.execute(
+            """UPDATE withdrawal_requests SET status = 'cancelled', updated_at = NOW()
+               WHERE status = 'pending_confirmation' AND expires_at <= NOW()
+               RETURNING id, username, amount"""
+        ).fetchall()
+        for request_id, username, amount in rows:
+            ledger.release_withdrawal(connection, username, amount, reference=f"withdrawal:{request_id}")
+        connection.commit()
+    return len(rows)
+
+
+def mark_withdrawal_paid(request_id, reviewed_by=None):
+    """Settle a confirmed payout: deduct the balance and clear the reservation."""
+    import ledger
+
+    with get_connection() as connection:
+        row = connection.execute(
+            """UPDATE withdrawal_requests SET status = 'paid', updated_at = NOW()
+               WHERE id = %s AND status IN ('confirmed', 'processing')
+               RETURNING id, username, amount, destination, method, status""",
+            (int(request_id),),
+        ).fetchone()
+        if not row:
+            existing = connection.execute(
+                "SELECT status FROM withdrawal_requests WHERE id = %s LIMIT 1", (int(request_id),)
+            ).fetchone()
+            if not existing:
+                return {"outcome": "not_found"}
+            return {"outcome": "already_" + str(existing[0])}
+        balance = ledger.settle_withdrawal(
+            connection,
+            row[1],
+            row[2],
+            reference=f"withdrawal:{row[0]}",
+            idempotency_key=f"withdrawal:{row[0]}",
+        )
+        connection.commit()
+    return {
+        "outcome": "paid",
+        "request": {
+            "id": int(row[0]),
+            "username": row[1],
+            "amount": float(row[2]),
+            "destination": row[3],
+            "method": row[4],
+            "status": "paid",
+            "balance": float(balance),
+        },
+    }
+
+
+def list_withdrawal_requests(status=None, limit=100):
+    sql = """SELECT id, username, chat_id, amount, destination, method, status, created_at
+             FROM withdrawal_requests"""
+    params = []
+    if status:
+        sql += " WHERE status = %s"
+        params.append(status)
+    sql += " ORDER BY id DESC LIMIT %s"
+    params.append(max(1, min(int(limit or 100), 500)))
+    with get_connection() as connection:
+        rows = connection.execute(sql, tuple(params)).fetchall()
+    return [
+        {
+            "id": int(row[0]),
+            "username": row[1],
+            "chat_id": row[2],
+            "amount": float(row[3]),
+            "destination": row[4],
+            "method": row[5],
+            "status": row[6],
+            "created_at": row[7].isoformat() if row[7] else None,
+        }
+        for row in rows
+    ]
 
 
 def get_latest_withdrawal(username, chat_id):

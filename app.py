@@ -6,6 +6,8 @@ import json
 import os
 import re
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -13,7 +15,11 @@ from flask import Flask, jsonify, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import database as db
+import ledger
 import mailer
+from investments import InvestmentDeposit
+
+PLAN_CONFIGS = InvestmentDeposit.PLAN_CONFIGS
 
 app = Flask(__name__)
 _secret_key = os.getenv("FLASK_SECRET_KEY", "").strip()
@@ -30,10 +36,63 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=_is_production,
 )
-try:
-    db.init_db()
-except Exception as exc:
-    app.logger.warning("Database initialization deferred: %s", exc)
+_db_ready = False
+_db_lock = threading.Lock()
+_last_db_attempt = 0.0
+DB_RETRY_SECONDS = 30
+
+
+def init_database(force=False):
+    """Initialise the schema, but never block the boot longer than one connect.
+
+    A suspended Neon project used to hang the import for minutes, so the port
+    was never bound: the site showed "no connection" and the Telegram webhook
+    stopped answering. Now the process starts immediately and retries later.
+    """
+    global _db_ready, _last_db_attempt
+    with _db_lock:
+        if _db_ready and not force:
+            return True
+        now = time.monotonic()
+        if not force and now - _last_db_attempt < DB_RETRY_SECONDS:
+            return False
+        _last_db_attempt = now
+        try:
+            db.init_db()
+            _db_ready = True
+            log = app.logger.info if force else app.logger.warning
+            log("Database is ready")
+            return True
+        except Exception as exc:
+            app.logger.warning("Database initialization deferred: %s", exc)
+            return False
+
+
+init_database(force=True)
+
+
+@app.get("/healthz")
+def healthz():
+    """Liveness probe: never touches the database."""
+    return jsonify({"status": "ok", "database": _db_ready}), 200
+
+
+@app.before_request
+def retry_database_init():
+    if not _db_ready and request.endpoint not in {"healthz", "static"}:
+        init_database()
+
+
+@app.errorhandler(500)
+def handle_internal_error(error):
+    if not _db_ready:
+        return jsonify({
+            "success": False,
+            "code": "database_unavailable",
+            "message": "База данных недоступна, попробуйте через минуту.",
+        }), 503
+    app.logger.error("Unhandled error: %s", error)
+    return jsonify({"success": False, "message": "Internal server error"}), 500
 
 SUPPORT_BOT_TOKEN = os.getenv("SUPPORT_BOT_TOKEN")
 SUPPORT_ADMIN_CHAT_ID = os.getenv("SUPPORT_ADMIN_CHAT_ID")
@@ -47,7 +106,9 @@ TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
 TELEGRAM_PUBLIC_URL = (os.getenv("RENDER_EXTERNAL_URL") or os.getenv("WEBHOOK_BASE_URL") or "").strip().rstrip("/")
 if not TELEGRAM_WEBHOOK_SECRET and USER_BOT_TOKEN:
     TELEGRAM_WEBHOOK_SECRET = hashlib.sha256(USER_BOT_TOKEN.encode("utf-8")).hexdigest()[:32]
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "binarpok@gmail.com").strip().lower()
+# No default: an empty value disables every admin-only path instead of handing
+# the panel to whoever registers a hardcoded address first.
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
 app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
 # KYC images are stored in the user JSON document as Base64. The payload limit
 # must be larger than the 4 MB decoded image limit after Base64 expansion.
@@ -93,7 +154,7 @@ def configure_user_bot_webhook():
                 "secret_token": TELEGRAM_WEBHOOK_SECRET,
                 "allowed_updates": ["message", "callback_query"],
             },
-            timeout=10,
+            timeout=5,
         )
         result = response.json() if response.content else {}
         if response.ok and result.get("ok"):
@@ -265,18 +326,8 @@ def chat_access_allowed(session_id):
     return bool(email and session_id == email) or bool(session.get("chat_token") and session_id == session.get("chat_token"))
 
 
-def initial_user_data():
-    return {
-        "balance": 0,
-        "totalInvested": 0,
-        "totalProfit": 0,
-        "activeDeposits": 0,
-        "transactions": [],
-        "firstName": "",
-        "lastName": "",
-        "telegram": "",
-        "kyc": {"status": "none", "docType": "", "docNumber": "", "fileData": ""},
-    }
+# Kept as an alias so existing callers/tests keep working.
+initial_user_data = db.initial_user_data
 
 
 @app.route("/")
@@ -292,11 +343,21 @@ def register():
     if not email or len(password) < 8:
         return jsonify({"success": False, "message": "Введите корректный email и пароль от 8 символов."}), 400
 
+    # The administrator is provisioned out of band (see seed_admin.py). Public
+    # registration on that address used to create a verified admin account for
+    # whoever typed it first, so the endpoint now refuses it outright.
+    if ADMIN_EMAIL and email == ADMIN_EMAIL:
+        return jsonify({
+            "success": False,
+            "code": "admin_registration_blocked",
+            "message": "Этот адрес зарезервирован. Аккаунт администратора создаётся отдельно.",
+        }), 403
+
     existing = db.get_user_auth_record(email)
     if existing:
         return jsonify({"success": False, "message": "User already exists."}), 409
 
-    if email != ADMIN_EMAIL and not mailer.email_configured() and not EMAIL_DEV_MODE:
+    if not mailer.email_configured() and not EMAIL_DEV_MODE:
         return jsonify({
             "success": False,
             "code": "email_service_not_configured",
@@ -305,19 +366,14 @@ def register():
 
     # Keep the existing schema compatible, but never send the password from the browser.
     # New accounts store a Werkzeug hash; legacy accounts are migrated after successful login.
-    is_admin_account = email == ADMIN_EMAIL
     created = db.create_user(
         email,
         generate_password_hash(password),
-        initial_user_data(),
-        email_verified=is_admin_account,
+        db.initial_user_data(),
+        email_verified=False,
     )
     if created is None:
         return jsonify({"success": False, "message": "Не удалось создать аккаунт."}), 502
-
-    if is_admin_account:
-        begin_session(email)
-        return jsonify({"success": True, "email": email, "isAdmin": True}), 201
 
     session.clear()
     session["pending_email_verification"] = email
@@ -354,13 +410,13 @@ def login():
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
 
     email_verified = bool(rows[0][3]) if len(rows[0]) > 3 else True
-    if not email_verified and email != ADMIN_EMAIL:
+    if not email_verified and (not ADMIN_EMAIL or email != ADMIN_EMAIL):
         session.clear()
         session["pending_email_verification"] = email
         result = start_email_verification(email)
         payload = verification_payload(result, email)
         return jsonify(payload), 200 if result.get("status") in {"sent", "cooldown"} else 502
-    if email == ADMIN_EMAIL and not email_verified:
+    if ADMIN_EMAIL and email == ADMIN_EMAIL and not email_verified:
         db.mark_email_verified(email)
 
     begin_session(email)
@@ -523,9 +579,9 @@ def auth_me():
 
 @app.get("/api/user/data")
 def get_user_data():
-    email = session.get("email")
-    if not email:
-        return jsonify({"success": False, "message": "Authentication required"}), 401
+    email, error = require_login()
+    if error:
+        return error
     user_data = db.fetch_user_data_from_neon(email)
     if user_data is None:
         return jsonify({"success": False, "message": "User not found"}), 404
@@ -566,6 +622,163 @@ def save_user_data():
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
     saved_data = db.fetch_user_data_from_neon(email)
     return jsonify({"success": True, "user_data": saved_data})
+
+
+def deposit_methods_config():
+    """Payout details come from the environment; the UI never invents them."""
+    methods = [
+        ("USDT TRC20", "USDT (TRC20)", os.getenv("DEPOSIT_USDT_TRC20", ""), "TRON"),
+        ("Bitcoin", "Bitcoin (BTC)", os.getenv("DEPOSIT_BTC_ADDRESS", ""), "Bitcoin"),
+        ("Ethereum", "Ethereum (ETH)", os.getenv("DEPOSIT_ETH_ADDRESS", ""), "Ethereum"),
+        ("Bank Card", "Bank Card", os.getenv("DEPOSIT_CARD_DETAILS", ""), ""),
+    ]
+    result = []
+    for method_id, label, address, network in methods:
+        address = (address or "").strip()
+        result.append({
+            "id": method_id,
+            "label": label,
+            "address": address,
+            "network": network,
+            "enabled": bool(address),
+        })
+    return result
+
+
+def deposit_public_view(deposit):
+    return {
+        "id": deposit["id"],
+        "amount": deposit["amount"],
+        "method": deposit["method"],
+        "plan": deposit.get("plan") or "",
+        "status": deposit["status"],
+        "created_at": deposit.get("created_at"),
+    }
+
+
+@app.get("/api/deposit/methods")
+def get_deposit_methods():
+    methods = deposit_methods_config()
+    return jsonify({
+        "success": True,
+        "methods": methods,
+        "minAmount": float(ledger.MIN_DEPOSIT),
+        "maxAmount": float(ledger.MAX_AMOUNT),
+        "configured": any(item["enabled"] for item in methods),
+    })
+
+
+@app.post("/api/deposits")
+def create_deposit():
+    """Create a pending deposit request. No money is credited here."""
+    email, error = require_login()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    method = str(data.get("method") or "").strip()
+    plan = str(data.get("plan") or "").strip()
+
+    available = {item["id"]: item for item in deposit_methods_config()}
+    if method not in available:
+        return jsonify({"success": False, "message": "Unknown deposit method"}), 400
+    if not available[method]["enabled"]:
+        return jsonify({
+            "success": False,
+            "message": "Приём средств по этому методу не настроен. Обратитесь в поддержку.",
+        }), 503
+    if plan and plan not in PLAN_CONFIGS:
+        return jsonify({"success": False, "message": "Unknown plan"}), 400
+
+    try:
+        deposit = ledger.create_deposit(email, data.get("amount"), method, plan or None)
+    except ledger.InvalidAmount as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    except ledger.LedgerError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+
+    return jsonify({
+        "success": True,
+        "deposit": deposit_public_view(deposit),
+        "message": "Заявка создана. Средства зачислятся после подтверждения оплаты администратором.",
+    }), 201
+
+
+@app.get("/api/deposits")
+def list_my_deposits():
+    email, error = require_login()
+    if error:
+        return error
+    deposits = ledger.list_deposits(email)
+    return jsonify({"success": True, "deposits": [deposit_public_view(item) for item in deposits]})
+
+
+@app.get("/api/admin/deposits")
+def admin_list_deposits():
+    _, error = require_admin()
+    if error:
+        return error
+    status = (request.args.get("status") or "").strip()
+    if status == "pending":
+        deposits = ledger.list_pending_deposits()
+    else:
+        deposits = []
+        for state in ledger.DEPOSIT_STATUSES:
+            deposits.extend(ledger.list_deposits_for_status(state))
+        deposits.sort(key=lambda item: item["id"], reverse=True)
+        deposits = deposits[:200]
+    return jsonify({"success": True, "deposits": deposits})
+
+
+@app.post("/api/admin/deposits/<int:deposit_id>/confirm")
+def admin_confirm_deposit(deposit_id):
+    email, error = require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    result = ledger.confirm_deposit(deposit_id, email, note=data.get("note"))
+    if result["outcome"] == "not_found":
+        return jsonify({"success": False, "message": "Deposit not found"}), 404
+    if result["outcome"] == "confirmed":
+        return jsonify({"success": True, "outcome": "confirmed", "deposit": result["deposit"]}), 200
+    return jsonify({"success": True, "outcome": result["outcome"]}), 200
+
+
+@app.post("/api/admin/deposits/<int:deposit_id>/reject")
+def admin_reject_deposit(deposit_id):
+    email, error = require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    result = ledger.reject_deposit(deposit_id, email, note=data.get("note"))
+    if result["outcome"] == "not_found":
+        return jsonify({"success": False, "message": "Deposit not found"}), 404
+    if result["outcome"] == "rejected":
+        return jsonify({"success": True, "outcome": "rejected", "deposit": result["deposit"]}), 200
+    return jsonify({"success": True, "outcome": result["outcome"]}), 200
+
+
+@app.get("/api/admin/withdrawals")
+def admin_list_withdrawals():
+    _, error = require_admin()
+    if error:
+        return error
+    status = (request.args.get("status") or "").strip() or None
+    # Release reservations of requests nobody confirmed in time before listing.
+    db.expire_withdrawal_requests()
+    return jsonify({"success": True, "withdrawals": db.list_withdrawal_requests(status=status)})
+
+
+@app.post("/api/admin/withdrawals/<int:request_id>/paid")
+def admin_mark_withdrawal_paid(request_id):
+    _, error = require_admin()
+    if error:
+        return error
+    result = db.mark_withdrawal_paid(request_id)
+    if result["outcome"] == "not_found":
+        return jsonify({"success": False, "message": "Withdrawal not found"}), 404
+    if result["outcome"] == "paid":
+        return jsonify({"success": True, "outcome": "paid", "request": result["request"]}), 200
+    return jsonify({"success": True, "outcome": result["outcome"]}), 200
 
 
 @app.get("/api/public/recent-transactions")

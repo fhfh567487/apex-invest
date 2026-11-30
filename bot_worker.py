@@ -11,6 +11,8 @@ import telebot
 from telebot import types
 from dotenv import load_dotenv
 import database as db
+import ledger
+from investments import InvestmentDeposit
 
 load_dotenv()
 
@@ -27,11 +29,10 @@ _admin_flows = {}
 # Keep only for existing deployments until migrated to web-auth token linking.
 DEPRECATED_LOGIN_FLOW = True
 
-# Конфигурация планов прибыли
+# Конфигурация планов прибыли — единственный источник: investments.py
 PLAN_CONFIGS = {
-    "Novice": {"days": 1, "daily_pct": 0.12},
-    "Pro": {"days": 10, "daily_pct": 0.25},
-    "Master": {"days": 30, "daily_pct": 0.15},
+    name: {"days": config["days"], "daily_pct": config["daily_pct"]}
+    for name, config in InvestmentDeposit.PLAN_CONFIGS.items()
 }
 MIN_WITHDRAWAL_AMOUNT = Decimal("10")
 MAX_WITHDRAWAL_AMOUNT = Decimal("999999999999.99999999")
@@ -614,7 +615,8 @@ def handle_new_flows(message):
             return
         user = linked_user(chat_id)
         data = db.fetch_user_data_from_neon(user["username"]) if user else None
-        try: balance = Decimal(str((data or {}).get("balance", 0)))
+        # Only unreserved money can be withdrawn; the rest is held for other requests.
+        try: balance = Decimal(str((data or {}).get("available", 0)))
         except (InvalidOperation, ValueError): balance = Decimal("0")
         if amount > balance:
             bot.reply_to(message, "❌ Сумма превышает доступный баланс.", reply_markup=cancel_keyboard())
@@ -641,7 +643,16 @@ def handle_new_flows(message):
         payload = state["payload"]
         token = secrets.token_urlsafe(24)
         expires = datetime.now(timezone.utc) + timedelta(minutes=15)
-        row = db.create_withdrawal_request(payload["username"], chat_id, Decimal(payload["amount"]), payload["destination"], text, token_hash(token), expires)
+        try:
+            row = db.create_withdrawal_request(payload["username"], chat_id, Decimal(payload["amount"]), payload["destination"], text, token_hash(token), expires)
+        except ledger.InsufficientFunds:
+            db.clear_flow_state(chat_id)
+            bot.reply_to(message, "❌ Недостаточно свободных средств: часть баланса уже зарезервирована под другую заявку.", reply_markup=main_keyboard())
+            return
+        except ledger.LedgerError:
+            db.clear_flow_state(chat_id)
+            bot.reply_to(message, "❌ Не удалось создать заявку. Проверьте сумму и попробуйте снова.", reply_markup=main_keyboard())
+            return
         db.clear_flow_state(chat_id)
         summary = f"💸 Заявка #{row[0]}\nСумма: ${payload['amount']}\nМетод: {text}\nРеквизит: {payload['destination']}\n\nПодтвердить заявку?"
         bot.send_message(chat_id, summary, reply_markup=callback_keyboard(row[0], token))

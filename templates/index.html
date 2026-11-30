@@ -728,6 +728,31 @@
                 </tbody>
             </table>
         </div>
+
+        <h2 style="margin-top: 35px;">Deposit requests</h2>
+        <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 15px;">
+            Заявка зачисляется на баланс только после проверки перевода. В заметке укажите tx-hash или комментарий —
+            он сохранится вместе с заявкой.
+        </p>
+        <button class="btn" style="width: auto; padding: 8px 16px; margin-bottom: 15px; background: var(--warning); font-size: 12px; color: #000;" onclick="loadAdminDeposits()">Refresh Deposits</button>
+        <div class="table-responsive">
+            <table class="history-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>User</th>
+                        <th>Amount</th>
+                        <th>Method</th>
+                        <th>Plan</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="adminDepositsBody">
+                    <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <!-- Modal Window -->
@@ -823,16 +848,19 @@
                     <p>Method: <span><span id="checkMethod">USDT</span></span></p>
                 </div>
                 <div class="qr-placeholder">SCAN QR<br><span style="font-size: 8px; font-weight: normal; color: #666;">(For mobile payment)</span></div>
-                <div class="wallet-address" id="checkAddress">TJ9v2kX8sL1mN4pQ7wE3rT6yU9iO2aS5dF</div>
-                <button class="btn" onclick="simulateSuccess()">Record Attempt</button>
+                <div class="wallet-address" id="checkAddress">Реквизиты загрузятся после выбора метода</div>
+                <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px;">
+                    После перевода создайте заявку — средства зачисляются только после подтверждения оплаты администратором.
+                </p>
+                <button class="btn" id="depositSubmitBtn" onclick="submitDeposit()">Создать заявку</button>
                 <button class="close-btn" onclick="resetModal()">Back to Methods</button>
             </div>
 
             <div class="success-screen" id="stepSuccess">
                 <div class="success-icon">&#10004;</div>
-                <h3>Deposit Attempt Recorded</h3>
-                <p style="margin-bottom: 25px;">This is a client record. No payment was processed and no deposit is confirmed.</p>
-                <button class="btn" onclick="closeModal()">Go to Dashboard</button>
+                <h3 id="stepSuccessTitle">Заявка создана</h3>
+                <p id="stepSuccessText" style="margin-bottom: 25px;">Заявка ожидает подтверждения оплаты.</p>
+                <button class="btn" onclick="closeModal(); window.location.reload();">Go to Dashboard</button>
             </div>
         </div>
     </div>
@@ -1207,9 +1235,15 @@
         }
 
         function getCleanUserData(rawObj) {
+            // Баланс, резерв и история приходят с сервера (ledger). Клиент не
+            // начисляет проценты: цифры на экране должны совпадать с деньгами
+            // в базе, иначе баланс снова становится декоративным.
             let parsed = typeof rawObj === 'string' ? JSON.parse(rawObj) : (rawObj || {});
-            let userData = {
-                balance: typeof parsed.balance === 'number' ? parsed.balance : 0,
+            let balance = typeof parsed.balance === 'number' ? parsed.balance : 0;
+            return {
+                balance: balance,
+                available: typeof parsed.available === 'number' ? parsed.available : balance,
+                reserved: typeof parsed.reserved === 'number' ? parsed.reserved : 0,
                 totalInvested: typeof parsed.totalInvested === 'number' ? parsed.totalInvested : 0,
                 totalProfit: typeof parsed.totalProfit === 'number' ? parsed.totalProfit : 0,
                 activeDeposits: typeof parsed.activeDeposits === 'number' ? parsed.activeDeposits : 0,
@@ -1219,48 +1253,11 @@
                 telegram: parsed.telegram || '',
                 kyc: parsed.kyc || { status: 'none', docType: '', docNumber: '', fileData: '' }
             };
-
-            let now = Date.now();
-
-            userData.transactions.forEach(tx => {
-                if (tx.type === 'DEPOSIT') {
-                    let config = PLAN_CONFIGS[tx.plan] || { days: tx.totalDays || 1, dailyPct: tx.dailyPct || 0.12 };
-                    let totalDays = tx.totalDays || config.days;
-                    let dailyPct = tx.dailyPct || config.dailyPct;
-                    let daysPaid = tx.daysPaid || 0;
-                    let startDate = tx.startDate || (tx.targetTime ? (tx.targetTime - totalDays * 86400000) : (now - 86400000));
-
-                    if (!tx.payoutProcessed && tx.status !== 'Completed' && tx.status !== 'Paid') {
-                        let daysPassedTotal = Math.floor((now - startDate) / 86400000);
-                        let dueDays = Math.min(totalDays, daysPassedTotal) - daysPaid;
-
-                        if (dueDays > 0) {
-                            for (let d = 0; d < dueDays; d++) {
-                                let dailyProfit = tx.amount * dailyPct;
-                                userData.balance += dailyProfit;
-                                userData.totalProfit += dailyProfit;
-                                daysPaid++;
-                            }
-                            tx.daysPaid = daysPaid;
-                        }
-
-                        if (daysPaid >= totalDays) {
-                            userData.balance += tx.amount;
-                            tx.status = 'Paid';
-                            tx.payoutProcessed = true;
-                        }
-                    }
-                }
-            });
-
-            let activeCount = userData.transactions.filter(tx => tx.type === 'DEPOSIT' && tx.status !== 'Completed' && tx.status !== 'Paid').length;
-            userData.activeDeposits = activeCount;
-
-            return userData;
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
             try {
+                await loadDepositMethods();
                 const response = await fetch('/api/auth/me');
                 const result = response.ok ? await response.json() : null;
                 if (result && result.success && result.email) {
@@ -1945,6 +1942,93 @@
                 toggleDashboard(false);
                 adminSection.style.display = 'block';
                 loadAdminUsers();
+                loadAdminDeposits();
+            }
+        }
+
+        async function loadAdminDeposits() {
+            if (!isBinarpokAdmin) return;
+            const tbody = document.getElementById('adminDepositsBody');
+            if (!tbody) return;
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading...</td></tr>';
+
+            try {
+                const response = await fetch('/api/admin/deposits?status=pending');
+                if (!response.ok) throw new Error('Deposits unavailable');
+                const result = await response.json();
+                const items = result.deposits || [];
+                if (!items.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">No pending deposits</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                items.forEach(item => {
+                    const row = document.createElement('tr');
+                    const addCell = (text, style) => {
+                        const cell = document.createElement('td');
+                        cell.textContent = text;
+                        if (style) cell.style.cssText = style;
+                        row.appendChild(cell);
+                        return cell;
+                    };
+                    addCell(item.id, 'color: var(--accent); font-family: monospace;');
+                    addCell(item.username || '—');
+                    addCell(`$${Number(item.amount || 0).toFixed(2)}`, 'font-weight: 700;');
+                    addCell(item.method || '—');
+                    addCell(item.plan || '—');
+                    addCell(String(item.created_at || '').replace('T', ' ').slice(0, 16));
+
+                    const actions = document.createElement('td');
+                    const confirmButton = document.createElement('button');
+                    confirmButton.textContent = 'Confirm';
+                    confirmButton.style.cssText = 'margin-right:6px; background:var(--accent); border:none; padding:3px 8px; border-radius:4px; font-weight:bold; cursor:pointer; color:#000;';
+                    confirmButton.addEventListener('click', () => reviewDeposit(item.id, 'confirm'));
+                    const rejectButton = document.createElement('button');
+                    rejectButton.textContent = 'Reject';
+                    rejectButton.style.cssText = 'background:var(--danger); border:none; padding:3px 8px; border-radius:4px; font-weight:bold; cursor:pointer; color:#fff;';
+                    rejectButton.addEventListener('click', () => reviewDeposit(item.id, 'reject'));
+                    actions.appendChild(confirmButton);
+                    actions.appendChild(rejectButton);
+                    row.appendChild(actions);
+                    tbody.appendChild(row);
+                });
+            } catch (error) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--danger); padding: 20px;">Loading error</td></tr>';
+            }
+        }
+
+        async function reviewDeposit(depositId, action) {
+            if (!isBinarpokAdmin) return;
+            const isConfirm = action === 'confirm';
+            const note = window.prompt(
+                isConfirm
+                    ? `Подтвердить депозит #${depositId} и зачислить средства.\nУкажите tx-hash или комментарий (можно пусто):`
+                    : `Отклонить депозит #${depositId}.\nПричина (можно пусто):`,
+                ''
+            );
+            if (note === null) return;
+
+            try {
+                const response = await fetch(`/api/admin/deposits/${depositId}/${action}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ note: note })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) throw new Error(result.message || 'Request failed');
+
+                const messages = {
+                    confirmed: `Депозит #${depositId} зачислен.`,
+                    rejected: `Депозит #${depositId} отклонён.`,
+                    already_confirmed: `Депозит #${depositId} уже был подтверждён — повторно не начислялся.`,
+                    already_rejected: `Депозит #${depositId} уже был отклонён.`
+                };
+                showCustomAlert(messages[result.outcome] || `Статус: ${result.outcome}`, 'Deposit review');
+                loadAdminDeposits();
+                loadAdminUsers();
+            } catch (error) {
+                showCustomAlert(error.message || 'Ошибка обработки заявки', 'Deposit review');
             }
         }
 
@@ -2096,6 +2180,29 @@
             if (val > maxLimit) investAmountInput.value = maxLimit;
         }
 
+        const DEPOSIT_METHOD_IDS = {
+            USDT: 'USDT TRC20',
+            BTC: 'Bitcoin',
+            ETH: 'Ethereum',
+            CARD: 'Bank Card'
+        };
+
+        // Реквизиты приёма приходят с сервера из переменных окружения.
+        // Ни адреса, ни номер карты не выдумываются на клиенте.
+        let depositMethods = [];
+
+        async function loadDepositMethods() {
+            try {
+                const response = await fetch('/api/deposit/methods');
+                const result = await response.json();
+                if (result && result.success && Array.isArray(result.methods)) {
+                    depositMethods = result.methods;
+                }
+            } catch (error) {
+                console.warn('Deposit methods unavailable:', error);
+            }
+        }
+
         function proceedToCheckout(methodType) {
             const amount = parseFloat(investAmountInput.value);
             if (!amount || amount < minLimit || amount > maxLimit) {
@@ -2103,46 +2210,60 @@
                 return;
             }
 
-            if (methodType === 'USDT') {
-                currentMethodName = 'USDT TRC20';
-                const addr = 'TJ9v2kX8sL1mN4pQ7wE3rT6yU9iO2aS5dF';
-                currentMethodDetails = `<a href="https://tronscan.org/#/address/${addr}" target="_blank" style="color: var(--accent); text-decoration: underline;">${addr}</a>`;
-            } else if (methodType === 'BTC') {
-                currentMethodName = 'Bitcoin';
-                const addr = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa';
-                currentMethodDetails = `<a href="https://www.blockchain.com/explorer/addresses/btc/${addr}" target="_blank" style="color: var(--accent); text-decoration: underline;">${addr}</a>`;
-            } else if (methodType === 'ETH') {
-                currentMethodName = 'Ethereum';
-                const addr = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
-                currentMethodDetails = `<a href="https://etherscan.io/address/${addr}" target="_blank" style="color: var(--accent); text-decoration: underline;">${addr}</a>`;
-            } else {
-                currentMethodName = 'Bank Card';
-                const fakeCard = '4276 ' + Math.floor(1000 + Math.random() * 9000) + ' ' + Math.floor(1000 + Math.random() * 9000) + ' 5678';
-                currentMethodDetails = `<span style="font-family: monospace; color: #fff;">${fakeCard}</span>`;
+            const methodId = DEPOSIT_METHOD_IDS[methodType] || methodType;
+            const method = depositMethods.find(item => item.id === methodId);
+            if (!method || !method.enabled) {
+                showCustomAlert('Приём средств по этому способу пока не настроен. Выберите другой метод или напишите в поддержку.', 'Payment method unavailable');
+                return;
             }
 
+            currentMethodName = method.id;
+            currentMethodDetails = method.address;
             checkPlan.innerText = currentPlan;
             checkAmount.innerText = `$${amount}`;
-            checkMethod.innerText = currentMethodName;
-            checkAddress.textContent = currentMethodDetails.replace(/<[^>]*>/g, '');
+            checkMethod.innerText = method.network ? `${method.label} · ${method.network}` : method.label;
+            checkAddress.textContent = method.address;
 
             stepSelection.style.display = 'none';
             stepCheckout.style.display = 'block';
         }
 
-        function simulateSuccess() {
-            stepCheckout.style.display = 'none';
-            stepSuccess.style.display = 'block';
-
-            const email = currentUserEmail;
+        async function submitDeposit() {
             const amount = parseFloat(investAmountInput.value);
-            
-            // Do not write a client-created deposit into the account. Confirmation requires the server.
-            const notice = document.querySelector('#stepSuccess h3');
-            const description = document.querySelector('#stepSuccess p');
-            if (notice) notice.textContent = 'Payment flow';
-            if (description) description.textContent = 'No deposit was recorded. A server-side payment provider is required to confirm funds.';
-            showCustomAlert('No funds were credited. A server-side payment provider is required to confirm the deposit.', 'Deposit not confirmed');
+            if (!amount || amount < minLimit || amount > maxLimit) {
+                showCustomAlert(`Please enter an amount between $${minLimit} and $${maxLimit}`, 'Attention');
+                return;
+            }
+            const button = document.getElementById('depositSubmitBtn');
+            if (button) {
+                button.disabled = true;
+                button.textContent = 'Создаём заявку…';
+            }
+            try {
+                const response = await fetch('/api/deposits', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ amount: amount, method: currentMethodName, plan: currentPlan })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Не удалось создать заявку');
+                }
+                const deposit = result.deposit;
+                document.getElementById('stepSuccessTitle').textContent = 'Заявка создана';
+                document.getElementById('stepSuccessText').textContent =
+                    `Заявка #${deposit.id} на $${Number(deposit.amount).toFixed(2)} принята и ожидает подтверждения оплаты. `
+                    + 'Баланс пополнится после проверки администратором — до этого средства не зачислены.';
+                stepCheckout.style.display = 'none';
+                stepSuccess.style.display = 'block';
+            } catch (error) {
+                showCustomAlert(error.message || 'Ошибка при создании заявки', 'Deposit');
+            } finally {
+                if (button) {
+                    button.disabled = false;
+                    button.textContent = 'Создать заявку';
+                }
+            }
         }
 
         function resetModal() {
@@ -2155,34 +2276,8 @@
         // operation leaves the table. The table never has more than 4 rows.
         const FEED_REFRESH_MS = 7000;
         const FEED_MAX_ROWS = 4;
-        const FEED_NAMES = [
-            'Alex K.', 'Maria S.', 'Denis P.', 'Olga T.', 'Ivan R.',
-            'Sofia M.', 'Timur A.', 'Elena V.', 'Pavel N.', 'Victoria L.',
-            'Rustam B.', 'Anna D.', 'Nikita F.', 'Yulia G.', 'Marat H.'
-        ];
-        const FEED_METHODS = [
-            'USDT TRC20', 'Bitcoin', 'Ethereum', 'Bank Card'
-        ];
         let transactionFeedRows = [];
         let knownRealTransactionKeys = new Set();
-
-        function randomFrom(list) {
-            return list[Math.floor(Math.random() * list.length)];
-        }
-
-        function makeFeedTransaction() {
-            const isDeposit = Math.random() > 0.35;
-            const amount = isDeposit
-                ? Math.round((50 + Math.random() * 1450) * 100) / 100
-                : Math.round((30 + Math.random() * 570) * 100) / 100;
-            return {
-                name: randomFrom(FEED_NAMES),
-                type: isDeposit ? 'DEPOSIT' : 'PAYOUT',
-                amount: amount,
-                method: randomFrom(FEED_METHODS),
-                status: isDeposit ? 'Completed' : 'Sent',
-            };
-        }
 
         function realTransactionKey(item) {
             return [item.name, item.type, item.amount, item.method, item.status, item.date].join('|');
@@ -2246,7 +2341,13 @@
                 knownRealTransactionKeys.add(key);
                 return true;
             });
-            transactionFeedRows.unshift(newReal || makeFeedTransaction());
+            if (!newReal) {
+                // Лента показывает только реальные операции. Раньше здесь
+                // подставлялась случайная выдуманная строка каждые 7 секунд.
+                renderTransactionFeed(transactionFeedRows, false);
+                return;
+            }
+            transactionFeedRows.unshift(newReal);
             transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
             renderTransactionFeed(transactionFeedRows, false);
 
@@ -2274,9 +2375,6 @@
             if (initial) {
                 transactionFeedRows = items.slice(0, FEED_MAX_ROWS);
                 transactionFeedRows.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
-                while (transactionFeedRows.length < FEED_MAX_ROWS) {
-                    transactionFeedRows.push(makeFeedTransaction());
-                }
                 renderTransactionFeed(transactionFeedRows);
                 return;
             }

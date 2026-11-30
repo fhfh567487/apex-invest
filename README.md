@@ -10,10 +10,14 @@ KYC и чатом поддержки.
 
 ## Архитектура
 
-- `app.py` — основной Flask entry point: сессии, auth routes, user/admin API и
-  chat API. `server.py` оставлен как совместимый запускной модуль.
+- `app.py` — основной Flask entry point: сессии, auth routes, user/admin API,
+  депозиты и chat API. `server.py` оставлен как совместимый запускной модуль.
+- `ledger.py` — единственный источник правды по деньгам: таблицы `accounts`,
+  `ledger_entries` (append-only) и `deposits`, зачисление депозита только после
+  подтверждения, резерв под вывод.
 - `investments.py` — расчёт срока и дневного начисления `InvestmentDeposit`.
-  Тарифы находятся в `InvestmentDeposit.PLAN_CONFIGS`.
+  Тарифы находятся в `InvestmentDeposit.PLAN_CONFIGS` и читаются оттуда
+  ботом и API.
 - `database.py` — слой PostgreSQL/Neon через `psycopg`; при отсутствии
   `DATABASE_URL` инициализация БД откладывается, но операции, которым нужна БД,
   работать не будут.
@@ -47,8 +51,10 @@ python app.py
 - `APP_ENV` или `FLASK_ENV` — при значении `production` включается secure cookie
   и проверка `FLASK_SECRET_KEY`.
 - `PORT` — порт Flask (по умолчанию `5000`).
-- `ADMIN_EMAIL` — email администратора (по умолчанию задан в конфигурации;
-  в deployment задайте свой).
+- `ADMIN_EMAIL` — email администратора. Значения по умолчанию нет: пустое
+  значение полностью отключает админ-доступ. Публичная регистрация на этот
+  адрес запрещена (403 `admin_registration_blocked`), аккаунт создаётся
+  скриптом `seed_admin.py`.
 - `KYC_AUTO_APPROVE` — автоматическое подтверждение KYC после проверки формы и
   файла (`true` по умолчанию). Это не проверка личности и не подтверждение
   подлинности документа; для production установите `false`.
@@ -68,6 +74,11 @@ python app.py
   `EMAIL_CODE_RESEND_SECONDS` — пауза между письмами, по умолчанию 60 секунд.
 - `EMAIL_DEV_MODE` — только для локальной разработки: при `true` без почтового
   провайдера код возвращается в ответе API. Никогда не включайте на Render.
+- `DEPOSIT_USDT_TRC20`, `DEPOSIT_BTC_ADDRESS`, `DEPOSIT_ETH_ADDRESS`,
+  `DEPOSIT_CARD_DETAILS` — реквизиты приёма средств. Метод без реквизита
+  отключён: UI покажет ошибку вместо выдуманного адреса. Адреса и номер карты
+  больше не зашиты в шаблон.
+- `DEPOSIT_MIN_AMOUNT` — минимальная сумма депозита, по умолчанию `10`.
 - Пользовательский бот работает через webhook на Web Service и не требует
   отдельного платного Background Worker. Клавиатура сделана постоянной; команда
   `/menu` или `/buttons` восстанавливает её, если Telegram её скрыл. Привязка
@@ -82,11 +93,68 @@ Telegram-бот поддерживает профиль, историю опер
 
 Не коммитьте `.env`, токены, пароли или реальные данные пользователей.
 
+## Администратор
+
+Публичной регистрации на админский адрес нет: `POST /api/auth/register` с
+`ADMIN_EMAIL` возвращает `403 admin_registration_blocked`, поэтому завладеть
+панелью, просто вписав чужой адрес, нельзя. Аккаунт создаётся отдельно:
+
+```bash
+ADMIN_EMAIL=you@example.com python seed_admin.py   # пароль спросит интерактивно
+# или без интерактива:
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='...' python seed_admin.py
+```
+
+Скрипт создаёт пользователя с `email_verified = true` и хешем пароля, а при
+повторном запуске меняет пароль существующего админа. Тот же `ADMIN_EMAIL`
+должен быть задан в окружении деплоя — иначе админ-доступ выключен.
+
+Заявки на депозит подтверждаются в веб-панели: раздел **Admin → Deposit
+requests** (кнопки Confirm/Reject, заметка с tx-hash) либо через API
+`/api/admin/deposits`.
+
+## Деньги: ledger, депозиты и вывод
+
+Баланс хранится только в `accounts`. `ledger_entries` — append-only журнал
+движений с `balance_after` и ключом идемпотентности. Поля `balance` и
+`totalProfit` внутри `user_data` остались от прежней версии: они больше не
+читаются, а при выдаче профиля перезаписываются значениями из ledger.
+
+**Депозит**
+1. `POST /api/deposits` `{amount, method, plan}` создаёт строку в `deposits`
+   со статусом `pending`. Баланс не меняется, деньги не зачислены.
+2. Администратор проверяет поступление: `GET /api/admin/deposits?status=pending`,
+   затем `POST /api/admin/deposits/<id>/confirm` или `/reject`
+   (с необязательным `note` — например, хешем транзакции).
+3. Подтверждение в одной транзакции меняет статус и начисляет баланс.
+   Повторный вызов возвращает `already_confirmed` и второй раз не начисляет.
+
+**Вывод**
+1. Заявка создаётся вместе с резервом: `reserved += amount` при условии
+   `balance - reserved >= amount`; иначе `InsufficientFunds` и заявка не сохраняется.
+2. Отмена или истечение срока освобождает резерв.
+3. `POST /api/admin/withdrawals/<id>/paid` списывает баланс и закрывает резерв
+   ровно один раз; повтор возвращает `already_paid`.
+
+**Чего здесь нет:** серверного начисления процентов. Тарифы в
+`investments.py` описывают срок и ставку, но джобы, которая бы их начисляла,
+не существует, а клиентский расчёт из `index.html` удалён. Пока начисление не
+реализовано на сервере, `totalProfit` остаётся нулевым — это единственное
+состояние, в котором цифры на экране равны деньгам в базе.
+
 ## Тесты и проверки
 
 Тесты автономны: `tests/test_investments.py` не использует БД, а
-`tests/test_app_security.py` проверяет Flask `test_client` и не подключается к
-Neon. Запуск:
+`tests/test_app_security.py` и `tests/test_deposits.py` проверяют Flask
+`test_client` и не подключаются к Neon. `tests/test_ledger_integration.py`
+по умолчанию пропускается — он работает с настоящим PostgreSQL, если задать
+`TEST_DATABASE_URL` (только отдельная ветка/база, не продакшен):
+
+```bash
+TEST_DATABASE_URL="postgresql://..." python -m pytest tests/test_ledger_integration.py
+```
+
+Запуск:
 
 ```bash
 python -m pytest
