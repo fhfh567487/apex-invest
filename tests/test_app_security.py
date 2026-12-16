@@ -327,6 +327,7 @@ def test_registration_rejects_invalid_password_lengths(client, password):
     response = client.post(
         "/api/auth/register",
         json={"email": "new-user@example.com", "password": password},
+        environ_base={"REMOTE_ADDR": "192.0.2.201"},
     )
     assert response.status_code == 400
 
