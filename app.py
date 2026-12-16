@@ -180,7 +180,7 @@ MAX_USER_DATA_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 # Automatic KYC approval mode selected for this project. This confirms that the form
 # was submitted; it does not verify identity or document authenticity.
-KYC_AUTO_APPROVE = os.getenv("KYC_AUTO_APPROVE", "false").strip().lower() in {"1", "true", "yes", "on"}
+KYC_AUTO_APPROVE = False  # KYC approval is always manual; environment cannot bypass review.
 PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
 ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "kyc"}
 
