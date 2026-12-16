@@ -399,6 +399,15 @@ def index():
     return render_template("index.html")
 
 
+@app.get("/admin")
+def admin_panel():
+    """Serve the support console only to the configured, authenticated admin."""
+    _, error = require_admin()
+    if error:
+        return error
+    return render_template("admin.html")
+
+
 @app.post("/api/auth/register")
 def register():
     data = request.get_json(silent=True) or {}
