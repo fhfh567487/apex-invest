@@ -23,9 +23,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          python -m pip install -r requirements.txt pytest
       - name: Run test suite
         env:
           ADMIN_EMAIL: admin@example.test
           FLASK_SECRET_KEY: test-only-secret
-        run: pytest -q
+        run: python -m pytest -q
