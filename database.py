@@ -102,6 +102,40 @@ def init_db():
     ledger.init_schema()
 
 
+def record_admin_action(actor, action, target=None, details=None):
+    """Persist a minimal audit event; never store passwords, tokens, or payment secrets."""
+    with get_connection() as connection:
+        connection.execute(
+            """INSERT INTO admin_audit_log (actor, action, target, details)
+               VALUES (%s, %s, %s, %s::jsonb)""",
+            (
+                (str(actor or "unknown")[:254]),
+                (str(action or "unknown")[:80]),
+                (str(target)[:254] if target is not None else None),
+                json.dumps(details or {}, ensure_ascii=False, default=str),
+            ),
+        )
+        connection.commit()
+
+
+def list_admin_audit_actions(limit=100):
+    limit = max(1, min(int(limit or 100), 200))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT id, actor, action, target, details, created_at
+               FROM admin_audit_log ORDER BY id DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    return [
+        {
+            "id": int(row[0]), "actor": row[1], "action": row[2],
+            "target": row[3], "details": _json_value(row[4]),
+            "created_at": row[5].isoformat() if row[5] else None,
+        }
+        for row in rows
+    ]
+
+
 def initial_user_data():
     """Shape of a fresh account document. Money fields are owned by the ledger."""
     return {
@@ -515,11 +549,16 @@ def get_telegram_chat_id(username):
     return row[0] if row else None
 
 
-def credit_user_balance(email, amount, method="Admin manual credit"):
-    """Credit a user through the ledger (kept for the existing bot call site)."""
+def credit_user_balance(email, amount, method="Admin manual credit", actor="telegram-admin"):
+    """Credit a user through the ledger and record the administrator action."""
     import ledger
 
-    return ledger.credit_adjustment(email, amount, reference=method)
+    result = ledger.credit_adjustment(email, amount, reference=method)
+    record_admin_action(
+        actor, "balance.credit", target=email,
+        details={"amount": result["amount"], "reference": method},
+    )
+    return result
 
 
 def update_user_data_fields(email, fields):
