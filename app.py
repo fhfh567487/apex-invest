@@ -360,8 +360,8 @@ def require_admin():
     email, error = require_login()
     if error:
         return None, error
-    if email != ADMIN_EMAIL:
-        return None, (jsonify({"success": False, "message": "Admin access required"}), 403)
+    if email != ADMIN_EMAIL or session.get("email_verified") is not True:
+        return None, (jsonify({"success": False, "message": "Verified admin access required"}), 403)
     return email, None
 
 
@@ -385,9 +385,12 @@ valid_image_data_url = valid_document_data_url
 
 def chat_access_allowed(session_id):
     email = current_email()
-    if email == ADMIN_EMAIL:
+    if email == ADMIN_EMAIL and session.get("email_verified") is True:
         return True
-    return bool(email and session_id == email) or bool(session.get("chat_token") and session_id == session.get("chat_token"))
+    session_usable = session.get("email_verified") is not False
+    return bool(session_usable and email and session_id == email) or bool(
+        session_usable and session.get("chat_token") and session_id == session.get("chat_token")
+    )
 
 
 # Kept as an alias so existing callers/tests keep working.
@@ -647,7 +650,7 @@ def auth_me():
     email = session.get("email")
     if not email:
         return jsonify({"success": False}), 401
-    return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL})
+    return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL and session.get("email_verified") is True})
 
 
 @app.get("/api/user/data")
@@ -932,7 +935,7 @@ def send_chat_message():
     message_text = str(data.get("message") or "").strip()
     image_data = data.get("image")
     action = data.get("action")
-    is_admin = current_email() == ADMIN_EMAIL
+    is_admin = current_email() == ADMIN_EMAIL and session.get("email_verified") is True
     sender = "admin" if data.get("sender") == "admin" else "user"
 
     if not session_id or len(session_id) > 200:
