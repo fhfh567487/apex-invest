@@ -7,10 +7,10 @@ from decimal import Decimal
 import pytest
 
 os.environ.setdefault("USER_BOT_TOKEN", "123456:TEST_TOKEN")
-from bot_worker import parse_admin_credit_amount, parse_withdrawal_amount  # noqa: E402
+from bot_worker import WITHDRAWAL_METHODS, parse_admin_credit_amount, parse_withdrawal_amount  # noqa: E402
 
 
-ALLOWED_METHODS = {"USDT", "BTC", "Bank Card"}
+ALLOWED_METHODS = set(WITHDRAWAL_METHODS)
 
 
 def can_confirm_withdrawal(*, status, chat_id, request_chat_id, token_hash, request_token_hash, expires_at, now):
@@ -43,6 +43,13 @@ def test_amount_validation_rejects_invalid_and_out_of_range_values():
 @pytest.mark.parametrize("method", sorted(ALLOWED_METHODS))
 def test_supported_withdrawal_methods_are_explicit(method):
     assert method in ALLOWED_METHODS
+
+
+def test_bank_card_is_not_a_supported_withdrawal_method():
+    assert WITHDRAWAL_METHODS == ("USDT", "BTC")
+    import database
+    with pytest.raises(Exception, match="Unsupported withdrawal method"):
+        database.create_withdrawal_request("user@example.com", "1", Decimal("10"), "card", "Bank Card", "token", datetime.now(timezone.utc) + timedelta(minutes=5))
 
 
 def test_confirmation_requires_pending_status_matching_chat_and_unexpired_token():
