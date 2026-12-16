@@ -85,9 +85,6 @@ def enforce_request_security():
     if rule:
         limit, window = rule
         identity = request.remote_addr or "unknown"
-        if request.path in {"/api/auth/login", "/api/auth/verify-email", "/api/auth/resend-verification"}:
-            body = request.get_json(silent=True) or {}
-            identity += ":" + str(body.get("email", "")).strip().lower()[:254]
         if _rate_limited((request.path, identity), limit, window):
             response = jsonify({"success": False, "code": "rate_limited", "message": "Слишком много запросов. Попробуйте позже."})
             response.headers["Retry-After"] = str(window)
@@ -190,7 +187,10 @@ EMAIL_CODE_RESEND_SECONDS = int(os.getenv("EMAIL_CODE_RESEND_SECONDS", "60") or 
 EMAIL_CODE_MAX_ATTEMPTS = int(os.getenv("EMAIL_CODE_MAX_ATTEMPTS", "5") or 5)
 # Local-only convenience: return the code in the API response when no mail
 # provider is configured. Never enable this on a public deployment.
-EMAIL_DEV_MODE = os.getenv("EMAIL_DEV_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+EMAIL_DEV_MODE = (
+    os.getenv("EMAIL_DEV_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+    and not _is_production
+)
 EMAIL_CODE_SECRET = (os.getenv("EMAIL_CODE_SECRET") or _secret_key).encode("utf-8")
 
 chat_messages_memory = {}
