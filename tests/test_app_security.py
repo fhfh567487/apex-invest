@@ -292,3 +292,11 @@ def test_admin_users_endpoint_requires_verified_admin(client, monkeypatch):
 def test_kyc_auto_approval_cannot_be_enabled_by_environment(monkeypatch):
     import app as app_module
     assert app_module.KYC_AUTO_APPROVE is False
+
+
+def test_development_email_codes_are_never_returned_in_production(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(app_module, "_is_production", True)
+    payload = app_module.verification_payload({"status": "sent", "dev_code": "123456"}, "user@example.com")
+    assert "devCode" not in payload
