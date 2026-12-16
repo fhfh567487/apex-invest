@@ -48,9 +48,8 @@ def client():
 @pytest.mark.parametrize(
     ("path", "expected_status"),
     [
-        # This legacy endpoint performs its own check and returns 403;
-        # the other admin guards consistently return 401 without a session.
-        ("/api/admin/users", 403),
+        # All admin endpoints consistently require an authenticated session.
+        ("/api/admin/users", 401),
         ("/api/admin/user-data?email=user@example.com", 401),
         ("/api/admin/kyc/approve", 401),
         ("/api/chat/sessions", 403),
