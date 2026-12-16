@@ -75,6 +75,19 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
     expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS withdrawal_requests_user_idx ON withdrawal_requests (username, chat_id, created_at DESC);
+-- Preserve historical card-withdrawal rows, but prohibit creating new ones.
+DO $
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'withdrawal_requests_supported_method_check'
+          AND conrelid = 'withdrawal_requests'::regclass
+    ) THEN
+        ALTER TABLE withdrawal_requests
+            ADD CONSTRAINT withdrawal_requests_supported_method_check
+            CHECK (method IN ('USDT', 'BTC')) NOT VALID;
+    END IF;
+END $;
 """
 
 
