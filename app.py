@@ -774,6 +774,19 @@ def list_my_deposits():
     return jsonify({"success": True, "deposits": [deposit_public_view(item) for item in deposits]})
 
 
+@app.get("/api/admin/audit-log")
+def admin_audit_log():
+    _, error = require_admin()
+    if error:
+        return error
+    try:
+        limit = request.args.get("limit", default=100, type=int)
+        return jsonify({"success": True, "events": db.list_admin_audit_actions(limit=limit)})
+    except Exception:
+        app.logger.exception("Unable to load administrator audit log")
+        return jsonify({"success": False, "message": "Audit log temporarily unavailable"}), 503
+
+
 @app.get("/api/admin/deposits")
 def admin_list_deposits():
     _, error = require_admin()
@@ -801,6 +814,9 @@ def admin_confirm_deposit(deposit_id):
     if result["outcome"] == "not_found":
         return jsonify({"success": False, "message": "Deposit not found"}), 404
     if result["outcome"] == "confirmed":
+        db.record_admin_action(email, "deposit.confirm", target=result["deposit"]["id"], details={
+            "username": result["deposit"].get("username"), "amount": result["deposit"].get("amount"),
+        })
         return jsonify({"success": True, "outcome": "confirmed", "deposit": result["deposit"]}), 200
     return jsonify({"success": True, "outcome": result["outcome"]}), 200
 
@@ -815,6 +831,9 @@ def admin_reject_deposit(deposit_id):
     if result["outcome"] == "not_found":
         return jsonify({"success": False, "message": "Deposit not found"}), 404
     if result["outcome"] == "rejected":
+        db.record_admin_action(email, "deposit.reject", target=result["deposit"]["id"], details={
+            "username": result["deposit"].get("username"),
+        })
         return jsonify({"success": True, "outcome": "rejected", "deposit": result["deposit"]}), 200
     return jsonify({"success": True, "outcome": result["outcome"]}), 200
 
@@ -832,13 +851,17 @@ def admin_list_withdrawals():
 
 @app.post("/api/admin/withdrawals/<int:request_id>/paid")
 def admin_mark_withdrawal_paid(request_id):
-    _, error = require_admin()
+    email, error = require_admin()
     if error:
         return error
     result = db.mark_withdrawal_paid(request_id)
     if result["outcome"] == "not_found":
         return jsonify({"success": False, "message": "Withdrawal not found"}), 404
     if result["outcome"] == "paid":
+        db.record_admin_action(email, "withdrawal.mark_paid", target=result["request"]["id"], details={
+            "username": result["request"].get("username"), "amount": result["request"].get("amount"),
+            "method": result["request"].get("method"),
+        })
         return jsonify({"success": True, "outcome": "paid", "request": result["request"]}), 200
     return jsonify({"success": True, "outcome": result["outcome"]}), 200
 
@@ -870,7 +893,7 @@ def admin_user_data():
 
 @app.post("/api/admin/kyc/approve")
 def approve_kyc():
-    _, error = require_admin()
+    admin_email, error = require_admin()
     if error:
         return error
     data = request.get_json(silent=True) or {}
@@ -880,6 +903,7 @@ def approve_kyc():
     saved = db.set_kyc_status(email, "verified")
     if saved is None:
         return jsonify({"success": False, "message": "User not found"}), 404
+    db.record_admin_action(admin_email, "kyc.approve", target=email)
     return jsonify({"success": True, "email": email})
 
 

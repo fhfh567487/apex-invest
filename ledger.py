@@ -25,7 +25,7 @@ MAX_AMOUNT = Decimal("999999999999.99999999")
 MIN_DEPOSIT = Decimal(os.getenv("DEPOSIT_MIN_AMOUNT", "10") or "10")
 MIN_WITHDRAWAL = Decimal("10")
 
-DEPOSIT_METHODS = ("USDT TRC20", "Bitcoin", "Ethereum", "Bank Card")
+DEPOSIT_METHODS = ("USDT TRC20", "Bitcoin", "Ethereum")
 
 DEPOSIT_STATUSES = ("pending", "confirmed", "rejected", "cancelled")
 
@@ -49,6 +49,16 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ledger_entries_user_idx ON ledger_entries (username, id DESC);
+
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (id DESC);
 
 CREATE TABLE IF NOT EXISTS deposits (
     id BIGSERIAL PRIMARY KEY,

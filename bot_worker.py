@@ -36,6 +36,7 @@ PLAN_CONFIGS = {
 }
 MIN_WITHDRAWAL_AMOUNT = Decimal("10")
 MAX_WITHDRAWAL_AMOUNT = Decimal("999999999999.99999999")
+WITHDRAWAL_METHODS = ("USDT", "BTC")
 
 
 def parse_withdrawal_amount(value):
@@ -359,7 +360,9 @@ def handle_admin_credit_confirm(message):
         bot.send_message(message.chat.id, "❌ Сессия начисления истекла.", reply_markup=admin_keyboard())
         return
     try:
-        result = db.credit_user_balance(flow["username"], flow["amount"])
+        result = db.credit_user_balance(
+            flow["username"], flow["amount"], actor=f"telegram:{message.chat.id}"
+        )
     except (ValueError, ArithmeticError):
         result = None
     _admin_flows.pop(str(message.chat.id), None)
@@ -632,13 +635,13 @@ def handle_new_flows(message):
         payload = state["payload"]
         db.set_flow_state(chat_id, "withdraw_method", {**payload, "destination": text})
         kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-        kb.row("USDT", "BTC", "Bank Card")
+        kb.row("USDT", "BTC")
         kb.row("❌ Отмена")
         bot.reply_to(message, "Выберите метод вывода:", reply_markup=kb)
         return
     if state["flow"] == "withdraw_method":
-        if text not in {"USDT", "BTC", "Bank Card"}:
-            bot.reply_to(message, "❌ Выберите USDT, BTC или Bank Card.", reply_markup=main_keyboard())
+        if text not in WITHDRAWAL_METHODS:
+            bot.reply_to(message, "❌ Выберите USDT или BTC.", reply_markup=cancel_keyboard())
             return
         payload = state["payload"]
         token = secrets.token_urlsafe(24)

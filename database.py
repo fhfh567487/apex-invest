@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from contextlib import contextmanager
 from datetime import datetime
@@ -67,7 +68,7 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
     chat_id TEXT NOT NULL,
     amount NUMERIC(20, 8) NOT NULL CHECK (amount >= 0),
     destination TEXT NOT NULL,
-    method TEXT NOT NULL CHECK (method IN ('USDT', 'BTC', 'Bank Card')),
+    method TEXT NOT NULL CHECK (method IN ('USDT', 'BTC')),
     status TEXT NOT NULL CHECK (status IN ('pending_confirmation', 'confirmed', 'cancelled', 'processing', 'paid', 'rejected')),
     confirmation_token_hash TEXT UNIQUE NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -93,7 +94,52 @@ def init_db():
     # The ledger owns balances and must exist before any money operation.
     import ledger
 
+    # Tighten the legacy withdrawal-method constraint without blocking startup
+    # on historical rows; new and updated rows must use supported crypto methods.
+    with get_connection() as connection:
+        connection.execute("ALTER TABLE withdrawal_requests DROP CONSTRAINT IF EXISTS withdrawal_requests_method_check")
+        connection.execute("ALTER TABLE withdrawal_requests ADD CONSTRAINT withdrawal_requests_method_check CHECK (method IN ('USDT', 'BTC')) NOT VALID")
+        connection.commit()
     ledger.init_schema()
+
+
+def record_admin_action(actor, action, target=None, details=None):
+    """Persist a minimal audit event without breaking a completed business action."""
+    try:
+        with get_connection() as connection:
+            connection.execute(
+                """INSERT INTO admin_audit_log (actor, action, target, details)
+                   VALUES (%s, %s, %s, %s::jsonb)""",
+                (
+                    (str(actor or "unknown")[:254]),
+                    (str(action or "unknown")[:80]),
+                    (str(target)[:254] if target is not None else None),
+                    json.dumps(details or {}, ensure_ascii=False, default=str),
+                ),
+            )
+            connection.commit()
+        return True
+    except Exception:
+        logging.getLogger(__name__).exception("Failed to persist administrator audit event")
+        return False
+
+
+def list_admin_audit_actions(limit=100):
+    limit = max(1, min(int(limit or 100), 200))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT id, actor, action, target, details, created_at
+               FROM admin_audit_log ORDER BY id DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    return [
+        {
+            "id": int(row[0]), "actor": row[1], "action": row[2],
+            "target": row[3], "details": _json_value(row[4]),
+            "created_at": row[5].isoformat() if row[5] else None,
+        }
+        for row in rows
+    ]
 
 
 def initial_user_data():
@@ -509,11 +555,16 @@ def get_telegram_chat_id(username):
     return row[0] if row else None
 
 
-def credit_user_balance(email, amount, method="Admin manual credit"):
-    """Credit a user through the ledger (kept for the existing bot call site)."""
+def credit_user_balance(email, amount, method="Admin manual credit", actor="telegram-admin"):
+    """Credit a user through the ledger and record the administrator action."""
     import ledger
 
-    return ledger.credit_adjustment(email, amount, reference=method)
+    result = ledger.credit_adjustment(email, amount, reference=method)
+    record_admin_action(
+        actor, "balance.credit", target=email,
+        details={"amount": result["amount"], "reference": method},
+    )
+    return result
 
 
 def update_user_data_fields(email, fields):
@@ -574,6 +625,8 @@ def create_withdrawal_request(username, chat_id, amount, destination, method, to
     import ledger
 
     username = username.strip().lower()
+    if method not in {"USDT", "BTC"}:
+        raise ledger.LedgerError("Unsupported withdrawal method")
     money = ledger.parse_amount(amount, minimum=ledger.MIN_WITHDRAWAL)
     with get_connection() as connection:
         ledger.reserve_withdrawal(connection, username, money, reference=f"withdrawal:{chat_id}")
