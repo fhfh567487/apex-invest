@@ -48,7 +48,8 @@ def test_supported_withdrawal_methods_are_explicit(method):
 def test_bank_card_is_not_a_supported_withdrawal_method():
     assert WITHDRAWAL_METHODS == ("USDT", "BTC")
     import database
-    with pytest.raises(Exception, match="Unsupported withdrawal method"):
+    import ledger
+    with pytest.raises(ledger.LedgerError, match="Unsupported withdrawal method"):
         database.create_withdrawal_request("user@example.com", "1", Decimal("10"), "card", "Bank Card", "token", datetime.now(timezone.utc) + timedelta(minutes=5))
 
 
