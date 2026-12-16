@@ -911,7 +911,17 @@ def get_chat_sessions():
     _, error = require_admin()
     if error:
         return jsonify({"status": "error", "message": "Admin access required"}), 403
-    return jsonify({"status": "success", "sessions": list(chat_messages_memory.keys())})
+    if _db_ready:
+        sessions = db.list_support_sessions()
+    else:
+        sessions = [
+            {
+                "session_id": session_id,
+                "last_msg": str(messages[-1].get("text") or "[Медиа/Фото]")[:500] if messages else "",
+            }
+            for session_id, messages in chat_messages_memory.items()
+        ]
+    return jsonify({"status": "success", "sessions": sessions})
 
 
 @app.get("/api/chat/get")
@@ -922,7 +932,7 @@ def get_chat_messages():
         return jsonify({"status": "error", "message": "Invalid session_id"}), 400
     if not chat_access_allowed(session_id):
         return jsonify({"status": "error", "message": "Chat access denied"}), 403
-    messages = chat_messages_memory.get(session_id, [])
+    messages = db.get_support_messages(session_id) if _db_ready else chat_messages_memory.get(session_id, [])
     state = chat_states.get(session_id, {"status": "ai"})
     return jsonify({"status": "success", "messages": messages, "chat_status": state.get("status", "ai")})
 
@@ -952,6 +962,7 @@ def send_chat_message():
         return jsonify({"status": "error", "message": "Invalid or oversized image"}), 413
 
     chat_messages_memory.setdefault(session_id, [])
+    previous_message_count = len(chat_messages_memory[session_id])
     chat_states.setdefault(session_id, {"status": "ai"})
     current_state = chat_states[session_id]
 
@@ -988,7 +999,12 @@ def send_chat_message():
                 reply = "Спасибо за обращение! Ваше сообщение передано оператору поддержки."
             chat_messages_memory[session_id].append({"sender": "support", "text": reply, "show_buttons": True})
 
-    return jsonify({"status": "success", "messages": chat_messages_memory[session_id]})
+    if _db_ready:
+        db.add_support_messages(session_id, chat_messages_memory[session_id][previous_message_count:])
+        messages = db.get_support_messages(session_id)
+    else:
+        messages = chat_messages_memory[session_id]
+    return jsonify({"status": "success", "messages": messages})
 
 
 configure_user_bot_webhook()
