@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from contextlib import contextmanager
 from datetime import datetime
@@ -103,19 +104,24 @@ def init_db():
 
 
 def record_admin_action(actor, action, target=None, details=None):
-    """Persist a minimal audit event; never store passwords, tokens, or payment secrets."""
-    with get_connection() as connection:
-        connection.execute(
-            """INSERT INTO admin_audit_log (actor, action, target, details)
-               VALUES (%s, %s, %s, %s::jsonb)""",
-            (
-                (str(actor or "unknown")[:254]),
-                (str(action or "unknown")[:80]),
-                (str(target)[:254] if target is not None else None),
-                json.dumps(details or {}, ensure_ascii=False, default=str),
-            ),
-        )
-        connection.commit()
+    """Persist a minimal audit event without breaking a completed business action."""
+    try:
+        with get_connection() as connection:
+            connection.execute(
+                """INSERT INTO admin_audit_log (actor, action, target, details)
+                   VALUES (%s, %s, %s, %s::jsonb)""",
+                (
+                    (str(actor or "unknown")[:254]),
+                    (str(action or "unknown")[:80]),
+                    (str(target)[:254] if target is not None else None),
+                    json.dumps(details or {}, ensure_ascii=False, default=str),
+                ),
+            )
+            connection.commit()
+        return True
+    except Exception:
+        logging.getLogger(__name__).exception("Failed to persist administrator audit event")
+        return False
 
 
 def list_admin_audit_actions(limit=100):
