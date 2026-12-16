@@ -173,6 +173,7 @@ def test_admin_session_can_access_chat_sessions_without_database_call(client, mo
     monkeypatch.setattr("app.db.get_connection", fail_if_database_is_used)
     with client.session_transaction() as flask_session:
         flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = True
 
     response = client.get("/api/chat/sessions")
 
@@ -352,3 +353,22 @@ def test_email_verification_requires_exactly_six_digits(client, code, monkeypatc
         json={"email": "user@example.com", "code": code},
     )
     assert response.status_code == 400
+
+
+def test_unverified_admin_session_cannot_access_admin_or_support_data(client):
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = False
+
+    admin_api = client.get("/api/admin/users")
+    chat_list = client.get("/api/chat/sessions")
+    chat_data = client.get("/api/chat/get?session_id=someone@example.com")
+    chat_send = client.post(
+        "/api/chat/send",
+        json={"session_id": "someone@example.com", "message": "unauthorized", "sender": "admin"},
+    )
+
+    assert admin_api.status_code == 403
+    assert chat_list.status_code == 403
+    assert chat_data.status_code == 403
+    assert chat_send.status_code == 403
