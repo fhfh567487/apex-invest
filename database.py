@@ -85,10 +85,19 @@ BEGIN
     RETURN NEW;
 END;
 $func$;
-DROP TRIGGER IF EXISTS withdrawal_requests_supported_method_insert ON withdrawal_requests;
-CREATE TRIGGER withdrawal_requests_supported_method_insert
-    BEFORE INSERT ON withdrawal_requests
-    FOR EACH ROW EXECUTE FUNCTION reject_new_card_withdrawals();
+DO $block$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'withdrawal_requests_supported_method_insert'
+          AND tgrelid = 'withdrawal_requests'::regclass
+    ) THEN
+        CREATE TRIGGER withdrawal_requests_supported_method_insert
+            BEFORE INSERT ON withdrawal_requests
+            FOR EACH ROW EXECUTE FUNCTION reject_new_card_withdrawals();
+    END IF;
+END;
+$block$;
 """
 
 
