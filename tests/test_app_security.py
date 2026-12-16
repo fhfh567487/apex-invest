@@ -433,3 +433,11 @@ def test_admin_chat_history_loads_from_database_when_ready(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.get_json()["messages"][0]["text"] == "Persisted message"
+
+
+def test_transaction_history_uses_text_nodes_for_untrusted_fields():
+    from pathlib import Path
+
+    template = (Path(app.root_path) / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "row.innerHTML" not in template
+    assert "detailsCell.textContent = String(tx.details || '—')" in template
