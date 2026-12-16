@@ -630,7 +630,6 @@ def deposit_methods_config():
         ("USDT TRC20", "USDT (TRC20)", os.getenv("DEPOSIT_USDT_TRC20", ""), "TRON"),
         ("Bitcoin", "Bitcoin (BTC)", os.getenv("DEPOSIT_BTC_ADDRESS", ""), "Bitcoin"),
         ("Ethereum", "Ethereum (ETH)", os.getenv("DEPOSIT_ETH_ADDRESS", ""), "Ethereum"),
-        ("Bank Card", "Bank Card", os.getenv("DEPOSIT_CARD_DETAILS", ""), ""),
     ]
     result = []
     for method_id, label, address, network in methods:
