@@ -298,5 +298,6 @@ def test_development_email_codes_are_never_returned_in_production(client, monkey
     import app as app_module
 
     monkeypatch.setattr(app_module, "_is_production", True)
+    monkeypatch.setattr(app_module, "EMAIL_DEV_MODE", True)
     payload = app_module.verification_payload({"status": "sent", "dev_code": "123456"}, "user@example.com")
     assert "devCode" not in payload
