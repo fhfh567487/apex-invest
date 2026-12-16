@@ -320,3 +320,34 @@ def test_resend_verification_never_returns_dev_code_in_production(client, monkey
     assert response.status_code == 200
     assert response.get_json()["success"] is True
     assert "devCode" not in response.get_json()
+
+
+@pytest.mark.parametrize("password", ["", "short", "x" * 257])
+def test_registration_rejects_invalid_password_lengths(client, password):
+    response = client.post(
+        "/api/auth/register",
+        json={"email": "new-user@example.com", "password": password},
+    )
+    assert response.status_code == 400
+
+
+def test_login_rejects_oversized_password_before_database_access(client, monkeypatch):
+    def fail_if_database_is_used(*args, **kwargs):
+        raise AssertionError("oversized password must be rejected before database access")
+
+    monkeypatch.setattr("app.db.get_user_auth_record", fail_if_database_is_used)
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "user@example.com", "password": "x" * 257},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("code", ["12345", "1234567", "abc123", "12 3456"])
+def test_email_verification_requires_exactly_six_digits(client, code, monkeypatch):
+    monkeypatch.setattr("app.db.get_email_verification", lambda email: None)
+    response = client.post(
+        "/api/auth/verify-email",
+        json={"email": "user@example.com", "code": code},
+    )
+    assert response.status_code == 400
