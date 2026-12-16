@@ -575,6 +575,8 @@ def create_withdrawal_request(username, chat_id, amount, destination, method, to
 
     username = username.strip().lower()
     money = ledger.parse_amount(amount, minimum=ledger.MIN_WITHDRAWAL)
+    if method not in {"USDT", "BTC"}:
+        raise ledger.LedgerError("Unsupported withdrawal method")
     with get_connection() as connection:
         ledger.reserve_withdrawal(connection, username, money, reference=f"withdrawal:{chat_id}")
         row = connection.execute(
