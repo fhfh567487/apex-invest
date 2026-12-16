@@ -360,7 +360,9 @@ def handle_admin_credit_confirm(message):
         bot.send_message(message.chat.id, "❌ Сессия начисления истекла.", reply_markup=admin_keyboard())
         return
     try:
-        result = db.credit_user_balance(flow["username"], flow["amount"])
+        result = db.credit_user_balance(
+            flow["username"], flow["amount"], actor=f"telegram:{message.chat.id}"
+        )
     except (ValueError, ArithmeticError):
         result = None
     _admin_flows.pop(str(message.chat.id), None)
