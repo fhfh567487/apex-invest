@@ -75,19 +75,20 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
     expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS withdrawal_requests_user_idx ON withdrawal_requests (username, chat_id, created_at DESC);
--- Preserve historical card-withdrawal rows, but prohibit creating new ones.
-DO $
+-- Historical card rows remain readable/updatable, but new card requests are blocked.
+CREATE OR REPLACE FUNCTION reject_new_card_withdrawals() RETURNS trigger
+LANGUAGE plpgsql AS $func$
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'withdrawal_requests_supported_method_check'
-          AND conrelid = 'withdrawal_requests'::regclass
-    ) THEN
-        ALTER TABLE withdrawal_requests
-            ADD CONSTRAINT withdrawal_requests_supported_method_check
-            CHECK (method IN ('USDT', 'BTC')) NOT VALID;
+    IF NEW.method NOT IN ('USDT', 'BTC') THEN
+        RAISE EXCEPTION 'Unsupported withdrawal method';
     END IF;
-END $;
+    RETURN NEW;
+END;
+$func$;
+DROP TRIGGER IF EXISTS withdrawal_requests_supported_method_insert ON withdrawal_requests;
+CREATE TRIGGER withdrawal_requests_supported_method_insert
+    BEFORE INSERT ON withdrawal_requests
+    FOR EACH ROW EXECUTE FUNCTION reject_new_card_withdrawals();
 """
 
 
