@@ -57,7 +57,7 @@
               const res = await fetch('/api/chat/sessions', { credentials: 'same-origin' });
               if (!res.ok) throw new Error('Не удалось загрузить список обращений');
               const payload = await res.json();
-              const chats = (payload.sessions || []).map(session_id => ({ session_id }));
+              const chats = (payload.sessions || []).map(item => typeof item === 'string' ? { session_id: item } : item);
               const list = document.getElementById('chat-list');
               list.replaceChildren();
 
@@ -71,7 +71,7 @@
                   email.textContent = String(chat.session_id || '');
                   const lastMessage = document.createElement('div');
                   lastMessage.className = 'last-msg';
-                  lastMessage.textContent = 'Открыть переписку';
+                  lastMessage.textContent = String(chat.last_msg || 'Открыть переписку');
                   info.append(email, lastMessage);
                   div.append(info);
                   div.onclick = () => selectChat(chat.session_id);
