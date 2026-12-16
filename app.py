@@ -815,7 +815,7 @@ def admin_confirm_deposit(deposit_id):
         return jsonify({"success": False, "message": "Deposit not found"}), 404
     if result["outcome"] == "confirmed":
         db.record_admin_action(email, "deposit.confirm", target=result["deposit"]["id"], details={
-            "username": result["deposit"]["username"], "amount": result["deposit"]["amount"],
+            "username": result["deposit"].get("username"), "amount": result["deposit"].get("amount"),
         })
         return jsonify({"success": True, "outcome": "confirmed", "deposit": result["deposit"]}), 200
     return jsonify({"success": True, "outcome": result["outcome"]}), 200
@@ -832,7 +832,7 @@ def admin_reject_deposit(deposit_id):
         return jsonify({"success": False, "message": "Deposit not found"}), 404
     if result["outcome"] == "rejected":
         db.record_admin_action(email, "deposit.reject", target=result["deposit"]["id"], details={
-            "username": result["deposit"]["username"],
+            "username": result["deposit"].get("username"),
         })
         return jsonify({"success": True, "outcome": "rejected", "deposit": result["deposit"]}), 200
     return jsonify({"success": True, "outcome": result["outcome"]}), 200
@@ -859,8 +859,8 @@ def admin_mark_withdrawal_paid(request_id):
         return jsonify({"success": False, "message": "Withdrawal not found"}), 404
     if result["outcome"] == "paid":
         db.record_admin_action(email, "withdrawal.mark_paid", target=result["request"]["id"], details={
-            "username": result["request"]["username"], "amount": result["request"]["amount"],
-            "method": result["request"]["method"],
+            "username": result["request"].get("username"), "amount": result["request"].get("amount"),
+            "method": result["request"].get("method"),
         })
         return jsonify({"success": True, "outcome": "paid", "request": result["request"]}), 200
     return jsonify({"success": True, "outcome": result["outcome"]}), 200
