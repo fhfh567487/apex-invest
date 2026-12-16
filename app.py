@@ -566,7 +566,7 @@ def resend_verification():
         "email": email,
         "message": "Код отправлен повторно." if result.get("status") == "sent" else "Не удалось отправить письмо.",
     }
-    if result.get("dev_code"):
+    if result.get("dev_code") and not _is_production:
         payload["devCode"] = result["dev_code"]
     return jsonify(payload), 200 if payload["success"] else 502
 
