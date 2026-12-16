@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
     chat_id TEXT NOT NULL,
     amount NUMERIC(20, 8) NOT NULL CHECK (amount >= 0),
     destination TEXT NOT NULL,
-    method TEXT NOT NULL CHECK (method IN ('USDT', 'BTC', 'Bank Card')),
+    method TEXT NOT NULL CHECK (method IN ('USDT', 'BTC')),
     status TEXT NOT NULL CHECK (status IN ('pending_confirmation', 'confirmed', 'cancelled', 'processing', 'paid', 'rejected')),
     confirmation_token_hash TEXT UNIQUE NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -93,6 +93,12 @@ def init_db():
     # The ledger owns balances and must exist before any money operation.
     import ledger
 
+    # Tighten the legacy withdrawal-method constraint without blocking startup
+    # on historical rows; new and updated rows must use supported crypto methods.
+    with get_connection() as connection:
+        connection.execute("ALTER TABLE withdrawal_requests DROP CONSTRAINT IF EXISTS withdrawal_requests_method_check")
+        connection.execute("ALTER TABLE withdrawal_requests ADD CONSTRAINT withdrawal_requests_method_check CHECK (method IN ('USDT', 'BTC')) NOT VALID")
+        connection.commit()
     ledger.init_schema()
 
 
@@ -574,6 +580,8 @@ def create_withdrawal_request(username, chat_id, amount, destination, method, to
     import ledger
 
     username = username.strip().lower()
+    if method not in {"USDT", "BTC"}:
+        raise ledger.LedgerError("Unsupported withdrawal method")
     money = ledger.parse_amount(amount, minimum=ledger.MIN_WITHDRAWAL)
     with get_connection() as connection:
         ledger.reserve_withdrawal(connection, username, money, reference=f"withdrawal:{chat_id}")
