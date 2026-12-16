@@ -107,3 +107,21 @@ def test_seed_rotates_password_for_existing_admin(monkeypatch):
     assert seed_admin.main() == 0
     assert seen["email"] == "admin@example.test"
     assert seen["pw"].startswith(("scrypt:", "pbkdf2:"))
+
+
+def test_admin_panel_is_available_only_to_configured_admin(client, monkeypatch):
+    with client.session_transaction() as session:
+        session["email"] = "ordinary@example.test"
+        session["email_verified"] = True
+
+    denied = client.get("/admin")
+    assert denied.status_code == 403
+
+    with client.session_transaction() as session:
+        session["email"] = ADMIN_EMAIL
+        session["email_verified"] = True
+
+    allowed = client.get("/admin")
+    assert allowed.status_code == 200
+    assert "Apex Admin" in allowed.get_data(as_text=True)
+    assert "workers.dev" not in allowed.get_data(as_text=True)
