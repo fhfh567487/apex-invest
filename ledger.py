@@ -50,6 +50,16 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
 );
 CREATE INDEX IF NOT EXISTS ledger_entries_user_idx ON ledger_entries (username, id DESC);
 
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (id DESC);
+
 CREATE TABLE IF NOT EXISTS deposits (
     id BIGSERIAL PRIMARY KEY,
     username TEXT NOT NULL REFERENCES tradepiramid(username) ON DELETE CASCADE,
