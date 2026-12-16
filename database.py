@@ -738,3 +738,76 @@ def get_latest_withdrawal(username, chat_id):
 
 
 fetch_user_data_from_supabase = fetch_user_data_from_neon
+
+
+def add_support_messages(session_id, messages):
+    """Persist a batch of support messages in one transaction."""
+    session_id = str(session_id or "").strip()[:200]
+    if not session_id or not isinstance(messages, list):
+        return
+    with get_connection() as connection:
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+            sender = str(message.get("sender") or "user")
+            if sender not in {"user", "admin", "support"}:
+                sender = "user"
+            text = str(message.get("text") or "")[:5000]
+            image = message.get("image")
+            connection.execute(
+                """INSERT INTO support_messages (session_id, sender, text, image)
+                   VALUES (%s, %s, %s, %s)""",
+                (session_id, sender, text, image),
+            )
+        connection.commit()
+
+
+def list_support_sessions(limit=200):
+    """Return recent support conversations with a safe text preview."""
+    limit = max(1, min(int(limit or 200), 500))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT messages.session_id, messages.text, messages.created_at
+               FROM support_messages AS messages
+               JOIN (
+                   SELECT session_id, MAX(id) AS latest_id
+                   FROM support_messages
+                   GROUP BY session_id
+               ) AS latest ON latest.latest_id = messages.id
+               ORDER BY messages.id DESC
+               LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    return [
+        {
+            "session_id": row[0],
+            "last_msg": str(row[1] or "[Медиа/Фото]")[:500],
+            "created_at": row[2].isoformat() if row[2] else None,
+        }
+        for row in rows
+    ]
+
+
+def get_support_messages(session_id, limit=500):
+    """Return the latest messages in chronological order for one conversation."""
+    session_id = str(session_id or "").strip()[:200]
+    limit = max(1, min(int(limit or 500), 1000))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT sender, text, image, created_at
+               FROM support_messages
+               WHERE session_id = %s
+               ORDER BY id DESC
+               LIMIT %s""",
+            (session_id, limit),
+        ).fetchall()
+    rows.reverse()
+    return [
+        {
+            "sender": row[0],
+            "text": row[1] or "",
+            "image": row[2],
+            "created_at": row[3].isoformat() if row[3] else None,
+        }
+        for row in rows
+    ]
