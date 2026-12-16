@@ -413,8 +413,8 @@ def register():
     data = request.get_json(silent=True) or {}
     email = clean_email(data.get("email"))
     password = str(data.get("password") or "")
-    if not email or len(password) < 8:
-        return jsonify({"success": False, "message": "Введите корректный email и пароль от 8 символов."}), 400
+    if not email or len(password) < 8 or len(password) > 256:
+        return jsonify({"success": False, "message": "Введите корректный email и пароль от 8 до 256 символов."}), 400
 
     # The administrator is provisioned out of band (see seed_admin.py). Public
     # registration on that address used to create a verified admin account for
@@ -460,8 +460,8 @@ def login():
     data = request.get_json(silent=True) or {}
     email = clean_email(data.get("email"))
     password = str(data.get("password") or "")
-    if not email or not password:
-        return jsonify({"success": False, "message": "Введите email и пароль."}), 400
+    if not email or not password or len(password) > 256:
+        return jsonify({"success": False, "message": "Введите email и пароль (не более 256 символов)."}), 400
 
     rows = db.get_user_auth_record(email)
     if not rows:
@@ -500,8 +500,8 @@ def login():
 def verify_email():
     data = request.get_json(silent=True) or {}
     email = clean_email(data.get("email")) or clean_email(session.get("pending_email_verification")) or current_email()
-    code = re.sub(r"\D", "", str(data.get("code") or ""))[:6]
-    if not email or len(code) != 6:
+    code = str(data.get("code") or "").strip()
+    if not email or not re.fullmatch(r"[0-9]{6}", code):
         return jsonify({"success": False, "message": "Введите код из 6 цифр."}), 400
 
     record = db.get_email_verification(email)
