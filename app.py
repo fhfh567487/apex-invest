@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 import time
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -32,6 +33,7 @@ if not _secret_key:
     app.logger.warning("FLASK_SECRET_KEY is not set; using an ephemeral development key.")
 app.secret_key = _secret_key
 app.config.update(
+    MAX_CONTENT_LENGTH=7 * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=_is_production,
@@ -40,6 +42,68 @@ _db_ready = False
 _db_lock = threading.Lock()
 _last_db_attempt = 0.0
 DB_RETRY_SECONDS = 30
+
+# Lightweight per-process abuse controls. For multi-instance deployments, put
+# the same limits in a shared gateway (e.g. Redis-backed rate limiter).
+_RATE_BUCKETS = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+_RATE_RULES = {
+    "/api/auth/login": (10, 60),
+    "/api/auth/register": (5, 3600),
+    "/api/auth/verify-email": (10, 900),
+    "/api/auth/resend-verification": (3, 900),
+    "/api/auth/password": (5, 900),
+}
+
+
+def _rate_limited(key, limit, window):
+    now = time.monotonic()
+    with _RATE_LOCK:
+        bucket = _RATE_BUCKETS[key]
+        while bucket and now - bucket[0] >= window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return True
+        bucket.append(now)
+        return False
+
+
+@app.before_request
+def enforce_request_security():
+    # Browser requests to mutating routes must originate from this site.
+    # Telegram uses its independent secret-token authentication.
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.endpoint != "telegram_webhook":
+        origin = request.headers.get("Origin")
+        if origin:
+            expected = request.host_url.rstrip("/")
+            if origin.rstrip("/") != expected:
+                return jsonify({"success": False, "message": "Cross-site request rejected"}), 403
+        if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+            return jsonify({"success": False, "message": "Cross-site request rejected"}), 403
+
+    rule = _RATE_RULES.get(request.path)
+    if rule:
+        limit, window = rule
+        identity = request.remote_addr or "unknown"
+        if request.path in {"/api/auth/login", "/api/auth/verify-email", "/api/auth/resend-verification"}:
+            body = request.get_json(silent=True) or {}
+            identity += ":" + str(body.get("email", "")).strip().lower()[:254]
+        if _rate_limited((request.path, identity), limit, window):
+            response = jsonify({"success": False, "code": "rate_limited", "message": "Слишком много запросов. Попробуйте позже."})
+            response.headers["Retry-After"] = str(window)
+            return response, 429
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+    if _is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 def init_database(force=False):
@@ -614,9 +678,8 @@ def save_user_data():
             return jsonify({"success": False, "message": "Invalid KYC fields."}), 400
         if kyc.get("fileData") and not valid_image_data_url(kyc.get("fileData")):
             return jsonify({"success": False, "message": "Invalid KYC document image."}), 400
-        if KYC_AUTO_APPROVE:
-            # Explicitly mark this as automatic approval after validation.
-            user_data["kyc"] = {**kyc, "status": "verified", "autoApproved": True}
+        # Identity documents must be reviewed by an administrator; never auto-approve.
+        user_data["kyc"] = {**kyc, "status": "pending"}
     saved = db.update_user_data_fields(email, user_data)
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
@@ -822,8 +885,9 @@ def approve_kyc():
 
 @app.get("/api/admin/users")
 def get_admin_users():
-    if session.get("email") != ADMIN_EMAIL:
-        return jsonify({"success": False, "message": "Admin access required"}), 403
+    _, error = require_admin()
+    if error:
+        return error
     with db.get_connection() as connection:
         rows = connection.execute("SELECT id148877, username, user_data FROM tradepiramid ORDER BY created_at DESC").fetchall()
     users = [{"id148877": r[0], "username": r[1], "user_data": r[2]} for r in rows]
