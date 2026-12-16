@@ -85,9 +85,6 @@ def enforce_request_security():
     if rule:
         limit, window = rule
         identity = request.remote_addr or "unknown"
-        if request.path in {"/api/auth/login", "/api/auth/verify-email", "/api/auth/resend-verification"}:
-            body = request.get_json(silent=True) or {}
-            identity += ":" + str(body.get("email", "")).strip().lower()[:254]
         if _rate_limited((request.path, identity), limit, window):
             response = jsonify({"success": False, "code": "rate_limited", "message": "Слишком много запросов. Попробуйте позже."})
             response.headers["Retry-After"] = str(window)
@@ -190,7 +187,10 @@ EMAIL_CODE_RESEND_SECONDS = int(os.getenv("EMAIL_CODE_RESEND_SECONDS", "60") or 
 EMAIL_CODE_MAX_ATTEMPTS = int(os.getenv("EMAIL_CODE_MAX_ATTEMPTS", "5") or 5)
 # Local-only convenience: return the code in the API response when no mail
 # provider is configured. Never enable this on a public deployment.
-EMAIL_DEV_MODE = os.getenv("EMAIL_DEV_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+EMAIL_DEV_MODE = (
+    os.getenv("EMAIL_DEV_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+    and not _is_production
+)
 EMAIL_CODE_SECRET = (os.getenv("EMAIL_CODE_SECRET") or _secret_key).encode("utf-8")
 
 chat_messages_memory = {}
@@ -344,7 +344,7 @@ def verification_payload(result, email):
         payload["delivery"] = result.get("error", "unknown")
     else:
         payload["delivery"] = "sent"
-    if result.get("dev_code"):
+    if result.get("dev_code") and not _is_production:
         payload["devCode"] = result["dev_code"]
     return payload
 
@@ -360,8 +360,8 @@ def require_admin():
     email, error = require_login()
     if error:
         return None, error
-    if email != ADMIN_EMAIL:
-        return None, (jsonify({"success": False, "message": "Admin access required"}), 403)
+    if email != ADMIN_EMAIL or session.get("email_verified") is not True:
+        return None, (jsonify({"success": False, "message": "Verified admin access required"}), 403)
     return email, None
 
 
@@ -385,9 +385,12 @@ valid_image_data_url = valid_document_data_url
 
 def chat_access_allowed(session_id):
     email = current_email()
-    if email == ADMIN_EMAIL:
+    if email == ADMIN_EMAIL and session.get("email_verified") is True:
         return True
-    return bool(email and session_id == email) or bool(session.get("chat_token") and session_id == session.get("chat_token"))
+    session_usable = session.get("email_verified") is not False
+    return bool(session_usable and email and session_id == email) or bool(
+        session_usable and session.get("chat_token") and session_id == session.get("chat_token")
+    )
 
 
 # Kept as an alias so existing callers/tests keep working.
@@ -399,13 +402,22 @@ def index():
     return render_template("index.html")
 
 
+@app.get("/admin")
+def admin_panel():
+    """Serve the support console only to the configured, authenticated admin."""
+    _, error = require_admin()
+    if error:
+        return error
+    return render_template("admin.html")
+
+
 @app.post("/api/auth/register")
 def register():
     data = request.get_json(silent=True) or {}
     email = clean_email(data.get("email"))
     password = str(data.get("password") or "")
-    if not email or len(password) < 8:
-        return jsonify({"success": False, "message": "Введите корректный email и пароль от 8 символов."}), 400
+    if not email or len(password) < 8 or len(password) > 256:
+        return jsonify({"success": False, "message": "Введите корректный email и пароль от 8 до 256 символов."}), 400
 
     # The administrator is provisioned out of band (see seed_admin.py). Public
     # registration on that address used to create a verified admin account for
@@ -451,8 +463,8 @@ def login():
     data = request.get_json(silent=True) or {}
     email = clean_email(data.get("email"))
     password = str(data.get("password") or "")
-    if not email or not password:
-        return jsonify({"success": False, "message": "Введите email и пароль."}), 400
+    if not email or not password or len(password) > 256:
+        return jsonify({"success": False, "message": "Введите email и пароль (не более 256 символов)."}), 400
 
     rows = db.get_user_auth_record(email)
     if not rows:
@@ -491,8 +503,8 @@ def login():
 def verify_email():
     data = request.get_json(silent=True) or {}
     email = clean_email(data.get("email")) or clean_email(session.get("pending_email_verification")) or current_email()
-    code = re.sub(r"\D", "", str(data.get("code") or ""))[:6]
-    if not email or len(code) != 6:
+    code = str(data.get("code") or "").strip()
+    if not email or not re.fullmatch(r"[0-9]{6}", code):
         return jsonify({"success": False, "message": "Введите код из 6 цифр."}), 400
 
     record = db.get_email_verification(email)
@@ -566,7 +578,7 @@ def resend_verification():
         "email": email,
         "message": "Код отправлен повторно." if result.get("status") == "sent" else "Не удалось отправить письмо.",
     }
-    if result.get("dev_code"):
+    if result.get("dev_code") and not _is_production:
         payload["devCode"] = result["dev_code"]
     return jsonify(payload), 200 if payload["success"] else 502
 
@@ -638,7 +650,7 @@ def auth_me():
     email = session.get("email")
     if not email:
         return jsonify({"success": False}), 401
-    return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL})
+    return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL and session.get("email_verified") is True})
 
 
 @app.get("/api/user/data")
@@ -899,7 +911,17 @@ def get_chat_sessions():
     _, error = require_admin()
     if error:
         return jsonify({"status": "error", "message": "Admin access required"}), 403
-    return jsonify({"status": "success", "sessions": list(chat_messages_memory.keys())})
+    if _db_ready:
+        sessions = db.list_support_sessions()
+    else:
+        sessions = [
+            {
+                "session_id": session_id,
+                "last_msg": str(messages[-1].get("text") or "[Медиа/Фото]")[:500] if messages else "",
+            }
+            for session_id, messages in chat_messages_memory.items()
+        ]
+    return jsonify({"status": "success", "sessions": sessions})
 
 
 @app.get("/api/chat/get")
@@ -910,7 +932,7 @@ def get_chat_messages():
         return jsonify({"status": "error", "message": "Invalid session_id"}), 400
     if not chat_access_allowed(session_id):
         return jsonify({"status": "error", "message": "Chat access denied"}), 403
-    messages = chat_messages_memory.get(session_id, [])
+    messages = db.get_support_messages(session_id) if _db_ready else chat_messages_memory.get(session_id, [])
     state = chat_states.get(session_id, {"status": "ai"})
     return jsonify({"status": "success", "messages": messages, "chat_status": state.get("status", "ai")})
 
@@ -923,7 +945,7 @@ def send_chat_message():
     message_text = str(data.get("message") or "").strip()
     image_data = data.get("image")
     action = data.get("action")
-    is_admin = current_email() == ADMIN_EMAIL
+    is_admin = current_email() == ADMIN_EMAIL and session.get("email_verified") is True
     sender = "admin" if data.get("sender") == "admin" else "user"
 
     if not session_id or len(session_id) > 200:
@@ -940,6 +962,7 @@ def send_chat_message():
         return jsonify({"status": "error", "message": "Invalid or oversized image"}), 413
 
     chat_messages_memory.setdefault(session_id, [])
+    previous_message_count = len(chat_messages_memory[session_id])
     chat_states.setdefault(session_id, {"status": "ai"})
     current_state = chat_states[session_id]
 
@@ -976,7 +999,12 @@ def send_chat_message():
                 reply = "Спасибо за обращение! Ваше сообщение передано оператору поддержки."
             chat_messages_memory[session_id].append({"sender": "support", "text": reply, "show_buttons": True})
 
-    return jsonify({"status": "success", "messages": chat_messages_memory[session_id]})
+    if _db_ready:
+        db.add_support_messages(session_id, chat_messages_memory[session_id][previous_message_count:])
+        messages = db.get_support_messages(session_id)
+    else:
+        messages = chat_messages_memory[session_id]
+    return jsonify({"status": "success", "messages": messages})
 
 
 configure_user_bot_webhook()

@@ -173,6 +173,7 @@ def test_admin_session_can_access_chat_sessions_without_database_call(client, mo
     monkeypatch.setattr("app.db.get_connection", fail_if_database_is_used)
     with client.session_transaction() as flask_session:
         flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = True
 
     response = client.get("/api/chat/sessions")
 
@@ -292,3 +293,151 @@ def test_admin_users_endpoint_requires_verified_admin(client, monkeypatch):
 def test_kyc_auto_approval_cannot_be_enabled_by_environment(monkeypatch):
     import app as app_module
     assert app_module.KYC_AUTO_APPROVE is False
+
+
+def test_development_email_codes_are_never_returned_in_production(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(app_module, "_is_production", True)
+    monkeypatch.setattr(app_module, "EMAIL_DEV_MODE", True)
+    payload = app_module.verification_payload({"status": "sent", "dev_code": "123456"}, "user@example.com")
+    assert "devCode" not in payload
+
+
+def test_resend_verification_never_returns_dev_code_in_production(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(app_module, "_is_production", True)
+    monkeypatch.setattr(
+        app_module,
+        "start_email_verification",
+        lambda email: {"status": "sent", "dev_code": "654321"},
+    )
+    with client.session_transaction() as flask_session:
+        flask_session["pending_email_verification"] = "user@example.com"
+
+    response = client.post("/api/auth/resend-verification", json={})
+
+    assert response.status_code == 200
+    assert response.get_json()["success"] is True
+    assert "devCode" not in response.get_json()
+
+
+@pytest.mark.parametrize("password", ["", "short", "x" * 257])
+def test_registration_rejects_invalid_password_lengths(client, password):
+    response = client.post(
+        "/api/auth/register",
+        json={"email": "new-user@example.com", "password": password},
+        environ_base={"REMOTE_ADDR": "192.0.2.201"},
+    )
+    assert response.status_code == 400
+
+
+def test_login_rejects_oversized_password_before_database_access(client, monkeypatch):
+    def fail_if_database_is_used(*args, **kwargs):
+        raise AssertionError("oversized password must be rejected before database access")
+
+    monkeypatch.setattr("app.db.get_user_auth_record", fail_if_database_is_used)
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "user@example.com", "password": "x" * 257},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("code", ["12345", "1234567", "abc123", "12 3456"])
+def test_email_verification_requires_exactly_six_digits(client, code, monkeypatch):
+    monkeypatch.setattr("app.db.get_email_verification", lambda email: None)
+    response = client.post(
+        "/api/auth/verify-email",
+        json={"email": "user@example.com", "code": code},
+    )
+    assert response.status_code == 400
+
+
+def test_unverified_admin_session_cannot_access_admin_or_support_data(client):
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = False
+
+    admin_api = client.get("/api/admin/users")
+    chat_list = client.get("/api/chat/sessions")
+    chat_data = client.get("/api/chat/get?session_id=someone@example.com")
+    chat_send = client.post(
+        "/api/chat/send",
+        json={"session_id": "someone@example.com", "message": "unauthorized", "sender": "admin"},
+    )
+
+    assert admin_api.status_code == 403
+    assert chat_list.status_code == 403
+    assert chat_data.status_code == 403
+    assert chat_send.status_code == 403
+
+
+def test_chat_messages_are_persisted_when_database_is_ready(client, monkeypatch):
+    import app as app_module
+
+    saved = {}
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = "user@example.com"
+        flask_session["email_verified"] = True
+        flask_session["chat_token"] = "private-chat-token"
+    monkeypatch.setattr(app_module, "_db_ready", True)
+    monkeypatch.setattr(
+        "app.db.add_support_messages",
+        lambda session_id, messages: saved.update({"session_id": session_id, "messages": messages}),
+    )
+    monkeypatch.setattr("app.db.get_support_messages", lambda session_id: saved["messages"])
+
+    response = client.post(
+        "/api/chat/send",
+        json={"session_id": "private-chat-token", "message": "Please help"},
+    )
+
+    assert response.status_code == 200
+    assert saved["session_id"] == "private-chat-token"
+    assert saved["messages"][0]["text"] == "Please help"
+
+
+def test_admin_chat_sessions_load_from_database_when_ready(client, monkeypatch):
+    import app as app_module
+
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = True
+    monkeypatch.setattr(app_module, "_db_ready", True)
+    monkeypatch.setattr(
+        "app.db.list_support_sessions",
+        lambda: [{"session_id": "customer@example.com", "last_msg": "Hello"}],
+    )
+
+    response = client.get("/api/chat/sessions")
+
+    assert response.status_code == 200
+    assert response.get_json()["sessions"][0]["session_id"] == "customer@example.com"
+
+
+def test_admin_chat_history_loads_from_database_when_ready(client, monkeypatch):
+    import app as app_module
+
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = True
+    monkeypatch.setattr(app_module, "_db_ready", True)
+    monkeypatch.setattr(
+        "app.db.get_support_messages",
+        lambda session_id: [{"sender": "user", "text": "Persisted message", "image": None}],
+    )
+
+    response = client.get("/api/chat/get?session_id=customer@example.com")
+
+    assert response.status_code == 200
+    assert response.get_json()["messages"][0]["text"] == "Persisted message"
+
+
+def test_transaction_history_uses_text_nodes_for_untrusted_fields():
+    from pathlib import Path
+
+    template = (Path(app.root_path) / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "row.innerHTML" not in template
+    assert "detailsCell.textContent = String(tx.details || '—')" in template

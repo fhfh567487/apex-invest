@@ -58,9 +58,10 @@ def test_unverified_session_cannot_create_deposit(client):
     assert response.get_json()["code"] == "email_not_verified"
 
 
-def test_unknown_method_is_rejected(client):
+@pytest.mark.parametrize("method", ["PayPal", "Bank Card"])
+def test_unknown_method_is_rejected(client, method):
     login(client)
-    response = client.post("/api/deposits", json={"amount": 50, "method": "PayPal"})
+    response = client.post("/api/deposits", json={"amount": 50, "method": method})
     assert response.status_code == 400
 
 

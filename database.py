@@ -75,6 +75,29 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
     expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS withdrawal_requests_user_idx ON withdrawal_requests (username, chat_id, created_at DESC);
+-- Historical card rows remain readable/updatable, but new card requests are blocked.
+CREATE OR REPLACE FUNCTION reject_new_card_withdrawals() RETURNS trigger
+LANGUAGE plpgsql AS $func$
+BEGIN
+    IF NEW.method NOT IN ('USDT', 'BTC') THEN
+        RAISE EXCEPTION 'Unsupported withdrawal method';
+    END IF;
+    RETURN NEW;
+END;
+$func$;
+DO $block$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'withdrawal_requests_supported_method_insert'
+          AND tgrelid = 'withdrawal_requests'::regclass
+    ) THEN
+        CREATE TRIGGER withdrawal_requests_supported_method_insert
+            BEFORE INSERT ON withdrawal_requests
+            FOR EACH ROW EXECUTE FUNCTION reject_new_card_withdrawals();
+    END IF;
+END;
+$block$;
 """
 
 
@@ -575,6 +598,8 @@ def create_withdrawal_request(username, chat_id, amount, destination, method, to
 
     username = username.strip().lower()
     money = ledger.parse_amount(amount, minimum=ledger.MIN_WITHDRAWAL)
+    if method not in {"USDT", "BTC"}:
+        raise ledger.LedgerError("Unsupported withdrawal method")
     with get_connection() as connection:
         ledger.reserve_withdrawal(connection, username, money, reference=f"withdrawal:{chat_id}")
         row = connection.execute(
@@ -713,3 +738,76 @@ def get_latest_withdrawal(username, chat_id):
 
 
 fetch_user_data_from_supabase = fetch_user_data_from_neon
+
+
+def add_support_messages(session_id, messages):
+    """Persist a batch of support messages in one transaction."""
+    session_id = str(session_id or "").strip()[:200]
+    if not session_id or not isinstance(messages, list):
+        return
+    with get_connection() as connection:
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+            sender = str(message.get("sender") or "user")
+            if sender not in {"user", "admin", "support"}:
+                sender = "user"
+            text = str(message.get("text") or "")[:5000]
+            image = message.get("image")
+            connection.execute(
+                """INSERT INTO support_messages (session_id, sender, text, image)
+                   VALUES (%s, %s, %s, %s)""",
+                (session_id, sender, text, image),
+            )
+        connection.commit()
+
+
+def list_support_sessions(limit=200):
+    """Return recent support conversations with a safe text preview."""
+    limit = max(1, min(int(limit or 200), 500))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT messages.session_id, messages.text, messages.created_at
+               FROM support_messages AS messages
+               JOIN (
+                   SELECT session_id, MAX(id) AS latest_id
+                   FROM support_messages
+                   GROUP BY session_id
+               ) AS latest ON latest.latest_id = messages.id
+               ORDER BY messages.id DESC
+               LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    return [
+        {
+            "session_id": row[0],
+            "last_msg": str(row[1] or "[Медиа/Фото]")[:500],
+            "created_at": row[2].isoformat() if row[2] else None,
+        }
+        for row in rows
+    ]
+
+
+def get_support_messages(session_id, limit=500):
+    """Return the latest messages in chronological order for one conversation."""
+    session_id = str(session_id or "").strip()[:200]
+    limit = max(1, min(int(limit or 500), 1000))
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT sender, text, image, created_at
+               FROM support_messages
+               WHERE session_id = %s
+               ORDER BY id DESC
+               LIMIT %s""",
+            (session_id, limit),
+        ).fetchall()
+    rows.reverse()
+    return [
+        {
+            "sender": row[0],
+            "text": row[1] or "",
+            "image": row[2],
+            "created_at": row[3].isoformat() if row[3] else None,
+        }
+        for row in rows
+    ]

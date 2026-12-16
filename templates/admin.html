@@ -50,20 +50,20 @@
   </div>
 
   <script>
-      // ЗАМЕНИТЕ ЭТУ ССЫЛКУ НА ВАШУ ССЫЛКУ CLOUDFLARE WORKER
-      const WORKER_URL = "https://icy-wind-157c.binarpok.workers.dev";
       let currentSessionId = null;
 
       async function loadChats() {
           try {
-              const res = await fetch(`${WORKER_URL}/api/chat/list`);
-              const chats = await res.json();
+              const res = await fetch('/api/chat/sessions', { credentials: 'same-origin' });
+              if (!res.ok) throw new Error('Не удалось загрузить список обращений');
+              const payload = await res.json();
+              const chats = (payload.sessions || []).map(item => typeof item === 'string' ? { session_id: item } : item);
               const list = document.getElementById('chat-list');
-              list.innerHTML = '';
+              list.replaceChildren();
 
               chats.forEach(chat => {
                   const div = document.createElement('div');
-                  div.className = `chat-item ${chat.has_new ? 'has-new' : 'no-new'}`;
+                  div.className = 'chat-item';
                   const info = document.createElement('div');
                   info.className = 'user-info';
                   const email = document.createElement('div');
@@ -71,59 +71,78 @@
                   email.textContent = String(chat.session_id || '');
                   const lastMessage = document.createElement('div');
                   lastMessage.className = 'last-msg';
-                  lastMessage.textContent = String(chat.last_msg || '');
+                  lastMessage.textContent = String(chat.last_msg || 'Открыть переписку');
                   info.append(email, lastMessage);
-                  const dot = document.createElement('div');
-                  dot.className = 'notification-dot';
-                  div.append(info, dot);
+                  div.append(info);
                   div.onclick = () => selectChat(chat.session_id);
                   list.appendChild(div);
               });
-          } catch (e) { console.error("Ошибка загрузки списка чатов:", e); }
+          } catch (e) {
+              console.error('Ошибка загрузки списка чатов:', e);
+          }
       }
 
       async function selectChat(sessionId) {
           currentSessionId = sessionId;
-          document.getElementById('chat-header').innerText = `Чат с: ${sessionId}`;
+          document.getElementById('chat-header').textContent = 'Чат с: ' + sessionId;
           document.getElementById('message-input').disabled = false;
           document.getElementById('send-btn').disabled = false;
-
           document.querySelectorAll('.chat-item').forEach(el => el.classList.remove('active'));
 
-          const res = await fetch(`${WORKER_URL}/api/chat/get?session_id=${sessionId}`);
-          const messages = await res.json();
-          const area = document.getElementById('messages-area');
-          area.innerHTML = '';
+          const selected = Array.from(document.querySelectorAll('.chat-item'))
+              .find(el => el.querySelector('.user-email')?.textContent === String(sessionId));
+          if (selected) selected.classList.add('active');
 
-          messages.forEach(m => {
-              const div = document.createElement('div');
-              div.className = `msg ${m.sender === 'admin' ? 'admin' : 'user'}`;
-              div.innerText = m.text || "[Медиа/Фото]";
-              area.appendChild(div);
-          });
-          area.scrollTop = area.scrollHeight;
+          try {
+              const res = await fetch('/api/chat/get?session_id=' + encodeURIComponent(sessionId), {
+                  credentials: 'same-origin'
+              });
+              const payload = await res.json();
+              if (!res.ok || payload.status !== 'success') throw new Error(payload.message || 'Не удалось открыть чат');
+              const area = document.getElementById('messages-area');
+              area.replaceChildren();
 
-          // После открытия чата помечаем сообщения как прочитанные (опционально, через API)
+              (payload.messages || []).forEach(message => {
+                  const div = document.createElement('div');
+                  div.className = 'msg ' + (message.sender === 'admin' ? 'admin' : 'user');
+                  div.textContent = String(message.text || '[Медиа/Фото]');
+                  area.appendChild(div);
+              });
+              area.scrollTop = area.scrollHeight;
+          } catch (e) {
+              console.error('Ошибка загрузки переписки:', e);
+          }
       }
 
       async function sendMessage() {
           const input = document.getElementById('message-input');
-          const text = input.value.trim();
-          if (!text || !currentSessionId) return;
+          const message = input.value.trim();
+          if (!message || !currentSessionId) return;
 
           try {
-              await fetch(`${WORKER_URL}/api/chat/send`, {
+              const res = await fetch('/api/chat/send', {
                   method: 'POST',
+                  credentials: 'same-origin',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ session_id: currentSessionId, text: text })
+                  body: JSON.stringify({
+                      session_id: currentSessionId,
+                      message: message,
+                      sender: 'admin'
+                  })
               });
+              const payload = await res.json();
+              if (!res.ok || payload.status !== 'success') throw new Error(payload.message || 'Ошибка при отправке');
               input.value = '';
-              selectChat(currentSessionId);
-          } catch (e) { alert("Ошибка при отправке"); }
+              await selectChat(currentSessionId);
+          } catch (e) {
+              alert(e.message || 'Ошибка при отправке');
+          }
       }
 
       document.getElementById('send-btn').onclick = sendMessage;
-      document.getElementById('message-input').onkeypress = (e) => { if(e.key === 'Enter') sendMessage(); };
+      document.getElementById('message-input').onkeypress = (event) => {
+          if (event.key === 'Enter') sendMessage();
+      };
 
       setInterval(loadChats, 5000);
       loadChats();
