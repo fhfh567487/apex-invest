@@ -811,7 +811,6 @@
                     <button class="pay-btn" onclick="proceedToCheckout('USDT')">Cryptocurrency USDT (TRC20)</button>
                     <button class="pay-btn" onclick="proceedToCheckout('BTC')">Cryptocurrency Bitcoin (BTC)</button>
                     <button class="pay-btn" onclick="proceedToCheckout('ETH')">Cryptocurrency Ethereum (ETH)</button>
-                    <button class="pay-btn" onclick="proceedToCheckout('CARD')">Bank Card (P2P)</button>
                 </div>
                 <button class="close-btn" onclick="closeModal()">Cancel</button>
             </div>
@@ -2183,8 +2182,7 @@
         const DEPOSIT_METHOD_IDS = {
             USDT: 'USDT TRC20',
             BTC: 'Bitcoin',
-            ETH: 'Ethereum',
-            CARD: 'Bank Card'
+            ETH: 'Ethereum'
         };
 
         // Реквизиты приёма приходят с сервера из переменных окружения.
