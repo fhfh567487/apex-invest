@@ -251,3 +251,45 @@ def test_kyc_submission_remains_pending_when_auto_approval_is_disabled(client, m
     assert response.status_code == 200
     assert response.get_json()["user_data"]["kyc"]["status"] == "pending"
     assert "autoApproved" not in response.get_json()["user_data"]["kyc"]
+
+
+def test_security_headers_are_present(client):
+    response = client.get("/healthz")
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+
+
+def test_cross_origin_mutation_is_rejected(client):
+    response = client.post(
+        "/api/auth/logout",
+        headers={"Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site"},
+    )
+    assert response.status_code == 403
+    assert response.get_json()["message"] == "Cross-site request rejected"
+
+
+def test_rate_limit_blocks_repeated_login_attempts(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(app_module, "_RATE_RULES", {"/api/auth/login": (2, 60)})
+    monkeypatch.setattr("app.db.get_user_auth_record", lambda email: [])
+    for _ in range(2):
+        response = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "bad"})
+        assert response.status_code == 401
+    blocked = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "bad"})
+    assert blocked.status_code == 429
+    assert blocked.headers["Retry-After"] == "60"
+
+
+def test_admin_users_endpoint_requires_verified_admin(client, monkeypatch):
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = "ordinary@example.com"
+        flask_session["email_verified"] = True
+    response = client.get("/api/admin/users")
+    assert response.status_code == 403
+
+
+def test_kyc_auto_approval_cannot_be_enabled_by_environment(monkeypatch):
+    import app as app_module
+    assert app_module.KYC_AUTO_APPROVE is False
