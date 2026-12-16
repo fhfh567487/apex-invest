@@ -397,3 +397,39 @@ def test_chat_messages_are_persisted_when_database_is_ready(client, monkeypatch)
     assert response.status_code == 200
     assert saved["session_id"] == "private-chat-token"
     assert saved["messages"][0]["text"] == "Please help"
+
+
+def test_admin_chat_sessions_load_from_database_when_ready(client, monkeypatch):
+    import app as app_module
+
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = True
+    monkeypatch.setattr(app_module, "_db_ready", True)
+    monkeypatch.setattr(
+        "app.db.list_support_sessions",
+        lambda: [{"session_id": "customer@example.com", "last_msg": "Hello"}],
+    )
+
+    response = client.get("/api/chat/sessions")
+
+    assert response.status_code == 200
+    assert response.get_json()["sessions"][0]["session_id"] == "customer@example.com"
+
+
+def test_admin_chat_history_loads_from_database_when_ready(client, monkeypatch):
+    import app as app_module
+
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = ADMIN_EMAIL
+        flask_session["email_verified"] = True
+    monkeypatch.setattr(app_module, "_db_ready", True)
+    monkeypatch.setattr(
+        "app.db.get_support_messages",
+        lambda session_id: [{"sender": "user", "text": "Persisted message", "image": None}],
+    )
+
+    response = client.get("/api/chat/get?session_id=customer@example.com")
+
+    assert response.status_code == 200
+    assert response.get_json()["messages"][0]["text"] == "Persisted message"
