@@ -7,6 +7,8 @@ from decimal import Decimal
 import pytest
 
 os.environ.setdefault("USER_BOT_TOKEN", "123456:TEST_TOKEN")
+import database
+import ledger
 from bot_worker import parse_admin_credit_amount, parse_withdrawal_amount  # noqa: E402
 
 
@@ -47,6 +49,18 @@ def test_supported_withdrawal_methods_are_explicit(method):
 
 def test_bank_card_is_not_a_supported_withdrawal_method():
     assert "Bank Card" not in ALLOWED_METHODS
+
+
+def test_database_rejects_new_bank_card_withdrawals_without_connecting(monkeypatch):
+    def unexpected_connection():
+        pytest.fail("unsupported payment method must be rejected before database access")
+
+    monkeypatch.setattr(database, "get_connection", unexpected_connection)
+    with pytest.raises(ledger.LedgerError, match="Unsupported withdrawal method"):
+        database.create_withdrawal_request(
+            "user@example.test", "123", Decimal("10"), "wallet", "Bank Card",
+            "token-hash", datetime.now(timezone.utc) + timedelta(minutes=15),
+        )
 
 
 def test_confirmation_requires_pending_status_matching_chat_and_unexpired_token():
