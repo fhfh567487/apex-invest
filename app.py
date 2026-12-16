@@ -344,7 +344,7 @@ def verification_payload(result, email):
         payload["delivery"] = result.get("error", "unknown")
     else:
         payload["delivery"] = "sent"
-    if result.get("dev_code"):
+    if result.get("dev_code") and not _is_production:
         payload["devCode"] = result["dev_code"]
     return payload
 
