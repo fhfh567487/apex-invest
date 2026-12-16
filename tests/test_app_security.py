@@ -372,3 +372,28 @@ def test_unverified_admin_session_cannot_access_admin_or_support_data(client):
     assert chat_list.status_code == 403
     assert chat_data.status_code == 403
     assert chat_send.status_code == 403
+
+
+def test_chat_messages_are_persisted_when_database_is_ready(client, monkeypatch):
+    import app as app_module
+
+    saved = {}
+    with client.session_transaction() as flask_session:
+        flask_session["email"] = "user@example.com"
+        flask_session["email_verified"] = True
+        flask_session["chat_token"] = "private-chat-token"
+    monkeypatch.setattr(app_module, "_db_ready", True)
+    monkeypatch.setattr(
+        "app.db.add_support_messages",
+        lambda session_id, messages: saved.update({"session_id": session_id, "messages": messages}),
+    )
+    monkeypatch.setattr("app.db.get_support_messages", lambda session_id: saved["messages"])
+
+    response = client.post(
+        "/api/chat/send",
+        json={"session_id": "private-chat-token", "message": "Please help"},
+    )
+
+    assert response.status_code == 200
+    assert saved["session_id"] == "private-chat-token"
+    assert saved["messages"][0]["text"] == "Please help"
