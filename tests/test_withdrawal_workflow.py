@@ -10,7 +10,7 @@ os.environ.setdefault("USER_BOT_TOKEN", "123456:TEST_TOKEN")
 from bot_worker import parse_admin_credit_amount, parse_withdrawal_amount  # noqa: E402
 
 
-ALLOWED_METHODS = {"USDT", "BTC", "Bank Card"}
+ALLOWED_METHODS = {"USDT", "BTC"}
 
 
 def can_confirm_withdrawal(*, status, chat_id, request_chat_id, token_hash, request_token_hash, expires_at, now):
@@ -43,6 +43,10 @@ def test_amount_validation_rejects_invalid_and_out_of_range_values():
 @pytest.mark.parametrize("method", sorted(ALLOWED_METHODS))
 def test_supported_withdrawal_methods_are_explicit(method):
     assert method in ALLOWED_METHODS
+
+
+def test_bank_card_is_not_a_supported_withdrawal_method():
+    assert "Bank Card" not in ALLOWED_METHODS
 
 
 def test_confirmation_requires_pending_status_matching_chat_and_unexpired_token():
