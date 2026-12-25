@@ -70,7 +70,10 @@ CREATE INDEX IF NOT EXISTS deposits_status_idx ON deposits (status, id DESC);
 INSERT INTO accounts (username, balance)
 SELECT t.username, GREATEST((t.user_data ->> 'balance')::numeric, 0)
 FROM tradepiramid t
-WHERE (t.user_data ->> 'balance') ~ '^[0-9]+(\\.[0-9]+)?
+WHERE (t.user_data ->> 'balance') ~ '^[0-9]+(\\.[0-9]+)?$'
+  AND (t.user_data ->> 'balance')::numeric <= 999999999999.99999999
+ON CONFLICT (username) DO NOTHING;
+"""
 
 
 class LedgerError(Exception):
