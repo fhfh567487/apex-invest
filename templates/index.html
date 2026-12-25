@@ -1424,6 +1424,9 @@
                 firstName: parsed.firstName || '',
                 lastName: parsed.lastName || '',
                 telegram: parsed.telegram || '',
+                phone: parsed.phone || '',
+                dateOfBirth: parsed.dateOfBirth || '',
+                islamicAccount: Boolean(parsed.islamicAccount),
                 kyc: parsed.kyc || { status: 'none', docType: '', docNumber: '', fileData: '' }
             };
         }
