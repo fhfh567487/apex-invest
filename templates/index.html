@@ -97,7 +97,7 @@
         .section-title { text-align: center; font-size: clamp(24px, 5vw, 32px); margin-bottom: 25px; font-weight: 800; }
         .table-responsive { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; background: rgba(19, 27, 46, .78); border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.07); box-shadow: 0 10px 30px rgba(0,0,0,0.2); backdrop-filter: blur(10px); }
         .history-table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-        .history-table th, .history-table td { padding: 15px; text-align: left; font-size: 13px; }
+        .history-table th, .history-table td { padding: 15px; text-align: center; vertical-align: middle; font-size: 13px; }
         .history-table th { background: rgba(0, 0, 0, 0.3); color: var(--text-muted); text-transform: uppercase; font-size: 11px; letter-spacing: 1px; font-weight: 700; }
         .history-table tr:not(:last-child) td { border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
         .history-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
@@ -2472,6 +2472,7 @@
 
                 tbody.appendChild(row);
             });
+            persistTransactionFeed();
         }
 
         function addNextFeedItem(realItems) {
@@ -2503,23 +2504,59 @@
             }
         }
 
-        const DEMO_FEED_USERS = ['Alex M.', 'Maria K.', 'Daniel R.', 'Sofia L.', 'James T.', 'Emma W.'];
+        const FEED_STORAGE_KEY = 'apex_latest_transactions_v2';
+        const DEMO_FEED_USERS = [
+            'Alex M.', 'Maria K.', 'Daniel R.', 'Sofia L.', 'James T.', 'Emma W.',
+            'Oliver B.', 'Liam C.', 'Mia H.', 'Noah P.', 'Anna K.', 'Lucas D.',
+            'Emily S.', 'Leo F.', 'Chloe R.', 'Ethan G.', 'Amelia J.', 'Max W.'
+        ];
         const DEMO_FEED_METHODS = ['USDT TRC20', 'Bitcoin', 'Ethereum'];
-        let demoFeedIndex = 0;
+        let previousDemo = null;
+
+        function persistTransactionFeed() {
+            try {
+                localStorage.setItem(FEED_STORAGE_KEY, JSON.stringify(transactionFeedRows.slice(0, FEED_MAX_ROWS)));
+            } catch (error) {
+                console.warn('Could not save transaction feed:', error);
+            }
+        }
+
+        function restoreTransactionFeed() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(FEED_STORAGE_KEY) || '[]');
+                if (!Array.isArray(saved)) return [];
+                return saved.filter(item => item && typeof item.name === 'string'
+                    && Number.isFinite(Number(item.amount)) && typeof item.method === 'string')
+                    .slice(0, FEED_MAX_ROWS);
+            } catch (error) {
+                return [];
+            }
+        }
+
+        function randomDifferent(list, previousValue) {
+            const choices = list.filter(value => value !== previousValue);
+            const pool = choices.length ? choices : list;
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
 
         function addDemoFeedItem() {
-            const names = DEMO_FEED_USERS;
-            const methods = DEMO_FEED_METHODS;
-            const amounts = [125, 250, 480, 750, 1200, 185];
-            const index = demoFeedIndex++;
+            const previous = transactionFeedRows[0] || previousDemo || {};
+            const amount = (() => {
+                let value;
+                do {
+                    value = Math.floor((25 + Math.random() * 1975) * 100) / 100;
+                } while (value === Number(previous.amount));
+                return value;
+            })();
             const demo = {
-                name: names[index % names.length],
-                type: index % 4 === 3 ? 'PAYOUT' : 'DEPOSIT',
-                amount: amounts[index % amounts.length],
-                method: methods[index % methods.length],
-                status: '—',
-                date: 'demo-' + index
+                name: randomDifferent(DEMO_FEED_USERS, previous.name),
+                type: Math.random() < 0.72 ? 'DEPOSIT' : 'PAYOUT',
+                amount,
+                method: randomDifferent(DEMO_FEED_METHODS, previous.method),
+                status: Math.random() < 0.8 ? 'Completed' : 'Sent',
+                date: 'sample-' + Date.now()
             };
+            previousDemo = demo;
             transactionFeedRows.unshift(demo);
             transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
             renderTransactionFeed(transactionFeedRows, true);
@@ -2536,9 +2573,24 @@
             }
 
             if (initial) {
-                transactionFeedRows = items.slice(0, FEED_MAX_ROWS);
-                transactionFeedRows.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
-                renderTransactionFeed(transactionFeedRows);
+                transactionFeedRows = restoreTransactionFeed();
+                transactionFeedRows.forEach(item => {
+                    if (item.date && !String(item.date).startsWith('sample-')) {
+                        knownRealTransactionKeys.add(realTransactionKey(item));
+                    }
+                });
+
+                const unseenReal = items.filter(item => !knownRealTransactionKeys.has(realTransactionKey(item)));
+                unseenReal.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
+                if (unseenReal.length) {
+                    transactionFeedRows = [...unseenReal, ...transactionFeedRows].slice(0, FEED_MAX_ROWS);
+                } else if (!transactionFeedRows.length && items.length) {
+                    transactionFeedRows = items.slice(0, FEED_MAX_ROWS);
+                    transactionFeedRows.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
+                }
+
+                if (!transactionFeedRows.length) addDemoFeedItem();
+                else renderTransactionFeed(transactionFeedRows);
                 return;
             }
             addNextFeedItem(items);
