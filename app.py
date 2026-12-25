@@ -639,6 +639,44 @@ def auth_me():
     return jsonify({"success": True, "email": email, "isAdmin": email == ADMIN_EMAIL})
 
 
+@app.post("/api/demo/purchase")
+def demo_purchase():
+    """Test-only Pro purchase: debit the real available ledger balance, no external payment."""
+    email, error = require_login()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    plan = str(data.get("plan") or "").strip()
+    if plan != "Pro":
+        return jsonify({"success": False, "message": "Only the Pro demo purchase is available."}), 400
+    request_key = str(data.get("request_key") or "").strip()
+    if not request_key or len(request_key) > 128:
+        return jsonify({"success": False, "message": "Invalid purchase request."}), 400
+    try:
+        result = ledger.debit_demo_purchase(
+            email, "499.00", "DEMO_PURCHASE:Pro", request_key
+        )
+    except ledger.InsufficientFunds:
+        account = ledger.get_account(email)
+        return jsonify({
+            "success": False,
+            "code": "insufficient_funds",
+            "message": "Недостаточно доступного баланса для покупки Pro за $499.",
+            "available": float(account["available"]),
+        }), 400
+    except (ledger.InvalidAmount, ledger.LedgerError) as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    user_data = db.fetch_user_data_from_neon(email)
+    return jsonify({
+        "success": True,
+        "demo": True,
+        "purchase": {"plan": "Pro", "amount": 499, "status": "Completed · DEMO"},
+        "balance": float(result["balance"]),
+        "user_data": user_data,
+        "duplicate": result["duplicate"],
+    }), 200
+
+
 @app.get("/api/user/data")
 def get_user_data():
     email, error = require_login()
