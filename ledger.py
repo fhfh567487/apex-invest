@@ -25,7 +25,7 @@ MAX_AMOUNT = Decimal("999999999999.99999999")
 MIN_DEPOSIT = Decimal(os.getenv("DEPOSIT_MIN_AMOUNT", "10") or "10")
 MIN_WITHDRAWAL = Decimal("10")
 
-DEPOSIT_METHODS = ("USDT TRC20", "Bitcoin", "Ethereum", "Bank Card")
+DEPOSIT_METHODS = ("USDT TRC20", "Bitcoin", "Ethereum")
 
 DEPOSIT_STATUSES = ("pending", "confirmed", "rejected", "cancelled")
 
