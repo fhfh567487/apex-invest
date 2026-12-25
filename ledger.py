@@ -896,9 +896,6 @@ def get_transactions(username, limit=50):
     items.sort(key=lambda item: item.get("createdAt") or "", reverse=True)
     return items[:limit]
 
-  AND (t.user_data ->> 'balance')::numeric <= 999999999999.99999999
-ON CONFLICT (username) DO NOTHING;
-"""
 
 
 class LedgerError(Exception):
