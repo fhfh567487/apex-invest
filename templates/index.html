@@ -1049,7 +1049,9 @@
                 if (result.status === 'success') {
                     let currentSelection = dropdown.value;
                     dropdown.innerHTML = '<option value="">-- Выберите чат пользователя --</option>';
-                    result.sessions.forEach(sessionId => {
+                    result.sessions.forEach(chat => {
+                        const sessionId = typeof chat === 'string' ? chat : chat.session_id;
+                        if (!sessionId) return;
                         let option = document.createElement('option');
                         option.value = sessionId;
                         option.innerText = '💬 Чат: ' + sessionId;
