@@ -633,7 +633,36 @@
         <div id="kycView" style="display: none; max-width: 600px; margin: 0 auto;">
             <div class="dash-card" style="padding: 30px;">
                 <h2 style="font-size: 24px; color: #fff; margin-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">Identity Verification (KYC)</h2>
-                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 25px;">To gain full access to investments and withdrawals from any country, please upload an identity document.</p>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 20px;">Заполните личные данные и отправьте документ. Проверка выполняется вручную администратором.</p>
+
+                <div style="background:rgba(30,41,59,.55);border:1px solid rgba(148,163,184,.14);border-radius:10px;padding:16px;margin-bottom:20px;">
+                    <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">ИНФОРМАЦИЯ О ЛИЧНОСТИ</div>
+                    <div class="amount-input-group">
+                        <label>Имя *</label>
+                        <input type="text" id="kycFirstName" maxlength="128" placeholder="Введите имя">
+                    </div>
+                    <div class="amount-input-group">
+                        <label>Фамилия *</label>
+                        <input type="text" id="kycLastName" maxlength="128" placeholder="Введите фамилию">
+                    </div>
+                    <div class="amount-input-group">
+                        <label>Эл. почта</label>
+                        <input type="email" id="kycEmail" readonly style="opacity:.75;">
+                    </div>
+                    <div class="amount-input-group">
+                        <label>Телефон *</label>
+                        <input type="tel" id="kycPhone" maxlength="32" placeholder="+358 ...">
+                    </div>
+                    <div class="amount-input-group">
+                        <label>Дата рождения *</label>
+                        <input type="date" id="kycDateOfBirth">
+                    </div>
+                    <label style="display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:13px;margin:12px 0 4px;">
+                        <input type="checkbox" id="kycIslamicAccount" style="width:16px;height:16px;accent-color:var(--accent);">
+                        Исламский халяльный счёт
+                    </label>
+                    <small style="color:var(--text-muted);font-size:11px;">Отметьте, если хотите запросить условия исламского счёта.</small>
+                </div>
 
                 <div class="amount-input-group">
                     <label>Document Type:</label>
@@ -1437,7 +1466,10 @@
             const safeUserData = {
                 firstName: String(userData?.firstName || '').slice(0, 128),
                 lastName: String(userData?.lastName || '').slice(0, 128),
-                telegram: String(userData?.telegram || '').slice(0, 128)
+                telegram: String(userData?.telegram || '').slice(0, 128),
+                phone: String(userData?.phone || '').slice(0, 32),
+                dateOfBirth: String(userData?.dateOfBirth || '').slice(0, 10),
+                islamicAccount: Boolean(userData?.islamicAccount)
             };
             // Verified KYC is immutable for ordinary users; only submit new/pending KYC.
             if (userData?.kyc?.status === 'none' || userData?.kyc?.status === 'pending') {
@@ -1619,6 +1651,12 @@
             let email = currentUserEmail;
             let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
             
+            document.getElementById('kycFirstName').value = userData.firstName || '';
+            document.getElementById('kycLastName').value = userData.lastName || '';
+            document.getElementById('kycEmail').value = email || '';
+            document.getElementById('kycPhone').value = userData.phone || '';
+            document.getElementById('kycDateOfBirth').value = userData.dateOfBirth || '';
+            document.getElementById('kycIslamicAccount').checked = Boolean(userData.islamicAccount);
             document.getElementById('kycDocType').value = userData.kyc.docType || 'National Passport';
             document.getElementById('kycDocNumber').value = userData.kyc.docNumber || '';
 
@@ -1642,7 +1680,20 @@
             let docType = document.getElementById('kycDocType').value;
             let docNumber = document.getElementById('kycDocNumber').value.trim();
             let fileInput = document.getElementById('kycFile');
+            const firstName = document.getElementById('kycFirstName').value.trim();
+            const lastName = document.getElementById('kycLastName').value.trim();
+            const phone = document.getElementById('kycPhone').value.trim();
+            const dateOfBirth = document.getElementById('kycDateOfBirth').value;
+            const islamicAccount = document.getElementById('kycIslamicAccount').checked;
 
+            if (!firstName || !lastName || !phone || !dateOfBirth) {
+                showCustomAlert('Заполните имя, фамилию, телефон и дату рождения.', 'Не все данные заполнены');
+                return;
+            }
+            if (new Date(dateOfBirth) >= new Date(new Date().toDateString())) {
+                showCustomAlert('Дата рождения указана некорректно.', 'Проверьте дату');
+                return;
+            }
             if (!docNumber) {
                 showCustomAlert('Please enter the document number!', 'Attention');
                 return;
@@ -1653,6 +1704,11 @@
             let approveTime = Date.now() + randomDelay;
 
             let saveSubmission = async (fileData) => {
+                userData.firstName = firstName;
+                userData.lastName = lastName;
+                userData.phone = phone;
+                userData.dateOfBirth = dateOfBirth;
+                userData.islamicAccount = islamicAccount;
                 userData.kyc = {
                     status: 'pending',
                     docType: docType,
