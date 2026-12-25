@@ -2379,7 +2379,21 @@
             addNextFeedItem(items);
         }
 
+        // Public uptime counter: starts at 250 days on 25 Dec 2026,
+        // then increases by one for each completed calendar day.
+        function updateSuccessfulDays() {
+            const counter = document.getElementById('statDays');
+            if (!counter) return;
+            const now = new Date();
+            const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const startUtc = Date.UTC(2026, 11, 25);
+            const days = 250 + Math.floor((todayUtc - startUtc) / 86400000);
+            counter.textContent = `${Math.max(250, days)} Days`;
+        }
+
         window.addEventListener('DOMContentLoaded', () => {
+            updateSuccessfulDays();
+            setInterval(updateSuccessfulDays, 60 * 60 * 1000);
             loadTransactionFeed(true);
             setInterval(() => loadTransactionFeed(false), FEED_REFRESH_MS);
         });
