@@ -428,29 +428,24 @@ def register():
     if existing:
         return jsonify({"success": False, "message": "User already exists."}), 409
 
-    if not mailer.email_configured() and not EMAIL_DEV_MODE:
-        return jsonify({
-            "success": False,
-            "code": "email_service_not_configured",
-            "message": "Подтверждение почты недоступно: сервис отправки писем не настроен.",
-        }), 503
-
-    # Keep the existing schema compatible, but never send the password from the browser.
-    # New accounts store a Werkzeug hash; legacy accounts are migrated after successful login.
+    # Email is used as the account identifier, but registration does not send
+    # verification messages. Password authentication remains mandatory.
     created = db.create_user(
         email,
         generate_password_hash(password),
         db.initial_user_data(),
-        email_verified=False,
+        email_verified=True,
     )
     if created is None:
         return jsonify({"success": False, "message": "Не удалось создать аккаунт."}), 502
 
-    session.clear()
-    session["pending_email_verification"] = email
-    result = start_email_verification(email)
-    payload = verification_payload(result, email)
-    return jsonify(payload), 201
+    begin_session(email)
+    return jsonify({
+        "success": True,
+        "email": email,
+        "isAdmin": email == ADMIN_EMAIL,
+        "isEmailVerified": True,
+    }), 201
 
 
 @app.post("/api/auth/login")
@@ -480,14 +475,10 @@ def login():
     if not valid:
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
 
+    # Backward compatibility: promote legacy unverified records on successful
+    # password login. No email is sent and password checks are unchanged.
     email_verified = bool(rows[0][3]) if len(rows[0]) > 3 else True
-    if not email_verified and (not ADMIN_EMAIL or email != ADMIN_EMAIL):
-        session.clear()
-        session["pending_email_verification"] = email
-        result = start_email_verification(email)
-        payload = verification_payload(result, email)
-        return jsonify(payload), 200 if result.get("status") in {"sent", "cooldown"} else 502
-    if ADMIN_EMAIL and email == ADMIN_EMAIL and not email_verified:
+    if not email_verified:
         db.mark_email_verified(email)
 
     begin_session(email)
