@@ -66,19 +66,16 @@ def test_admin_endpoints_require_a_session(client, path, expected_status):
     }
 
 
-def test_registration_requires_email_verification_and_accepts_code(client, monkeypatch):
-    import app as app_module
+def test_registration_does_not_send_email_and_starts_session(client, monkeypatch):
+    created = {}
 
-    fake_db = FakeAuthDb()
-    monkeypatch.setattr("app.db.get_user_auth_record", fake_db.get_user_auth_record)
-    monkeypatch.setattr("app.db.create_user", lambda email, password, user_data, email_verified=False: (email,))
-    monkeypatch.setattr("app.db.save_email_verification", fake_db.save_email_verification)
-    monkeypatch.setattr("app.db.get_email_verification", fake_db.get_email_verification)
-    monkeypatch.setattr("app.db.bump_email_verification_attempts", fake_db.bump_email_verification_attempts)
-    monkeypatch.setattr("app.db.delete_email_verification", fake_db.delete_email_verification)
-    monkeypatch.setattr("app.db.mark_email_verified", fake_db.mark_email_verified)
-    monkeypatch.setattr("app.mailer.email_configured", lambda: False)
-    monkeypatch.setattr(app_module, "EMAIL_DEV_MODE", True)
+    def fake_create(email, password, user_data, email_verified=False):
+        created.update(email=email, email_verified=email_verified)
+        return (email,)
+
+    monkeypatch.setattr("app.db.get_user_auth_record", lambda email: [])
+    monkeypatch.setattr("app.db.create_user", fake_create)
+    monkeypatch.setattr("app.mailer.send_email", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("email must not be sent")))
 
     response = client.post(
         "/api/auth/register",
@@ -87,17 +84,9 @@ def test_registration_requires_email_verification_and_accepts_code(client, monke
 
     assert response.status_code == 201
     payload = response.get_json()
-    assert payload["success"] is False
-    assert payload["requiresEmailVerification"] is True
-    assert payload["devCode"].isdigit()
-
-    verify = client.post(
-        "/api/auth/verify-email",
-        json={"email": "new@example.com", "code": payload["devCode"]},
-    )
-
-    assert verify.status_code == 200
-    assert verify.get_json()["success"] is True
+    assert payload["success"] is True
+    assert payload["isEmailVerified"] is True
+    assert created == {"email": "new@example.com", "email_verified": True}
     with client.session_transaction() as flask_session:
         assert flask_session["email"] == "new@example.com"
         assert flask_session["email_verified"] is True
