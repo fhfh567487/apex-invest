@@ -2358,9 +2358,9 @@
                 return true;
             });
             if (!newReal) {
-                // Лента показывает только реальные операции. Раньше здесь
-                // подставлялась случайная выдуманная строка каждые 7 секунд.
-                renderTransactionFeed(transactionFeedRows, false);
+                // Demo-only visual activity: clearly marked so sample rows
+                // cannot be mistaken for real customer transactions.
+                addDemoFeedItem();
                 return;
             }
             transactionFeedRows.unshift(newReal);
@@ -2376,6 +2376,28 @@
                     requestAnimationFrame(() => newestRow.classList.add('transaction-row-enter'));
                 });
             }
+        }
+
+        const DEMO_FEED_USERS = ['Alex M. · DEMO', 'Maria K. · DEMO', 'Daniel R. · DEMO', 'Sofia L. · DEMO', 'James T. · DEMO', 'Emma W. · DEMO'];
+        const DEMO_FEED_METHODS = ['USDT TRC20', 'Bitcoin', 'Ethereum'];
+        let demoFeedIndex = 0;
+
+        function addDemoFeedItem() {
+            const names = DEMO_FEED_USERS;
+            const methods = DEMO_FEED_METHODS;
+            const amounts = [125, 250, 480, 750, 1200, 185];
+            const index = demoFeedIndex++;
+            const demo = {
+                name: names[index % names.length],
+                type: index % 4 === 3 ? 'PAYOUT' : 'DEPOSIT',
+                amount: amounts[index % amounts.length],
+                method: methods[index % methods.length],
+                status: 'Demo',
+                date: 'demo-' + index
+            };
+            transactionFeedRows.unshift(demo);
+            transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
+            renderTransactionFeed(transactionFeedRows, true);
         }
 
         async function loadTransactionFeed(initial = false) {
