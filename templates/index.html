@@ -422,6 +422,128 @@
             .auth-actions-row { flex-direction: row; }
             .plan-card.featured { transform: scale(1.05); }
         }
+    
+        /* MOBILE LAYOUT */
+        html { -webkit-text-size-adjust: 100%; }
+        img, video, canvas, svg { max-width: 100%; }
+        button, a, input, select, textarea { touch-action: manipulation; }
+        button, .btn, .auth-btn, .dash-action-btn, .pay-btn, .close-btn {
+            min-height: 44px;
+        }
+        @media (max-width: 900px) {
+            header { padding: 12px 3%; }
+            .vision-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .container, .history-section, .vision-section, .user-dashboard { padding-left: 16px; padding-right: 16px; }
+            .admin-section { margin-left: 16px; margin-right: 16px; }
+        }
+        @media (max-width: 640px) {
+            body { font-size: 15px; }
+            header {
+                position: sticky;
+                top: 0;
+                padding: 10px 12px;
+                gap: 8px;
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .header-left {
+                width: 100%;
+                min-width: 0;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+            }
+            .logo { font-size: 19px; letter-spacing: 1px; }
+            .auth-buttons { gap: 6px; }
+            .auth-btn { padding: 8px 10px; font-size: 11px; }
+            .user-profile {
+                width: 100%;
+                max-width: 100%;
+                border-radius: 12px;
+                padding: 7px 9px;
+                gap: 7px;
+            }
+            .profile-name { max-width: min(34vw, 150px); }
+            .dashboard-nav-btn, .admin-nav-btn, .logout-btn { min-height: 36px; }
+            .hero { padding: 42px 16px 28px; }
+            .hero h1 { font-size: clamp(27px, 8vw, 38px); }
+            .hero p { font-size: 14px; }
+            .stats-section {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+                margin-bottom: 34px;
+                padding: 0 12px;
+            }
+            .stat-card { padding: 15px 8px; border-radius: 10px; min-width: 0; }
+            .stat-value { font-size: clamp(18px, 5.4vw, 25px); overflow-wrap: anywhere; }
+            .stat-label { font-size: 9px; letter-spacing: .6px; line-height: 1.4; }
+            .vision-section { margin: 38px auto; padding: 0 12px; }
+            .vision-header { margin-bottom: 24px; }
+            .vision-header h2 { font-size: 27px; }
+            .vision-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+            .vision-img-box { height: 190px; }
+            .vision-card h3 { padding: 17px 18px 8px; font-size: 20px; }
+            .vision-card p { padding: 0 18px 20px; }
+            .vision-footer { margin-top: 24px; padding: 18px 14px; }
+            .history-section { margin-bottom: 34px; padding: 0 12px; }
+            .section-title { font-size: 24px; margin-bottom: 18px; }
+            .table-responsive { border-radius: 10px; }
+            .history-table th, .history-table td { padding: 12px 10px; font-size: 12px; }
+            .history-table th { font-size: 10px; }
+            .container { padding: 0 12px 28px; }
+            .plans-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+            .plan-card { padding: 26px 16px 18px; border-radius: 13px; }
+            .plan-card.featured, .plan-card.featured:hover { transform: none; }
+            .plan-title { font-size: 22px; }
+            .plan-range { font-size: 24px; }
+            .plan-features li { gap: 12px; font-size: 13px; }
+            .user-dashboard { margin: 14px auto 28px; padding: 0 12px; }
+            .dashboard-header { padding: 20px 16px; margin-bottom: 16px; }
+            .dashboard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+            .dash-card { padding: 14px 11px; min-width: 0; }
+            .dash-card-title { font-size: 10px; overflow-wrap: anywhere; }
+            .dash-card-value { font-size: clamp(18px, 5vw, 23px); overflow-wrap: anywhere; }
+            .dashboard-actions { gap: 10px; margin-bottom: 22px; }
+            .admin-section { margin: 14px 12px; padding: 15px 10px; overflow-x: auto; }
+            .admin-section h2 { font-size: 20px; }
+            .modal-overlay { padding: 10px; align-items: center; }
+            .modal {
+                width: 100%;
+                max-width: none;
+                max-height: calc(100dvh - 20px);
+                padding: 22px 16px;
+                border-radius: 14px;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+            }
+            .modal h3 { font-size: 20px; }
+            .amount-input-group input, .amount-input-group select { min-height: 46px; font-size: 16px; }
+            #chat-button { width: 54px; height: 54px; right: 14px; bottom: 14px; font-size: 23px; }
+            #chat-window {
+                left: 10px;
+                right: 10px;
+                bottom: 76px;
+                width: auto;
+                height: min(70dvh, 560px);
+                max-height: calc(100dvh - 100px);
+                border-radius: 14px;
+            }
+        }
+        @media (max-width: 360px) {
+            .logo { font-size: 17px; }
+            .auth-btn { padding: 7px 8px; font-size: 10px; }
+            .stats-section, .dashboard-grid { gap: 8px; }
+            .stat-card { padding: 12px 6px; }
+            .stat-label { font-size: 8px; }
+            .plan-card { padding-left: 13px; padding-right: 13px; }
+        }
+        @media (hover: none) and (pointer: coarse) {
+            .stat-card:hover, .vision-card:hover, .plan-card:hover,
+            .btn:hover, .dash-action-btn:hover, #chat-button:hover {
+                transform: none;
+            }
+        }
+
     </style>
 </head>
 <body>
