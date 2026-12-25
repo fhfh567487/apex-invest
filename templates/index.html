@@ -908,6 +908,24 @@
 
     <!-- Scripts -->
     <script>
+        // Keep the visitor at the same place after a manual page refresh.
+        // sessionStorage is scoped to this tab and does not persist across visits.
+        (function preserveScrollPosition() {
+            const storageKey = 'apex_scroll_position';
+            if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+            window.addEventListener('pagehide', () => {
+                sessionStorage.setItem(storageKey, String(window.scrollY || window.pageYOffset || 0));
+            });
+
+            window.addEventListener('pageshow', () => {
+                const saved = sessionStorage.getItem(storageKey);
+                if (saved === null) return;
+                const y = Math.max(0, Number(saved) || 0);
+                requestAnimationFrame(() => window.scrollTo(0, y));
+                setTimeout(() => window.scrollTo(0, y), 150);
+            });
+        })();
         // Database access is handled by the Flask backend.
 
         const PLAN_CONFIGS = {
