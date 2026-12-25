@@ -182,7 +182,7 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 # was submitted; it does not verify identity or document authenticity.
 KYC_AUTO_APPROVE = False  # KYC approval is always manual; environment cannot bypass review.
 PROTECTED_FINANCIAL_FIELDS = {"balance", "totalInvested", "totalProfit", "activeDeposits", "transactions"}
-ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "kyc"}
+ALLOWED_USER_FIELDS = {"firstName", "lastName", "telegram", "phone", "dateOfBirth", "islamicAccount", "kyc"}
 
 # Email ownership check. Codes are stored only as keyed hashes.
 EMAIL_CODE_TTL_MINUTES = int(os.getenv("EMAIL_CODE_TTL_MINUTES", "15") or 15)
@@ -706,6 +706,20 @@ def save_user_data():
         return jsonify({"success": False, "message": "Financial fields are server-managed."}), 403
     if set(user_data) - ALLOWED_USER_FIELDS:
         return jsonify({"success": False, "message": "Only profile and KYC fields can be changed."}), 400
+    if "phone" in user_data and (not isinstance(user_data["phone"], str) or len(user_data["phone"]) > 32):
+        return jsonify({"success": False, "message": "Invalid phone number."}), 400
+    if "dateOfBirth" in user_data:
+        dob = user_data["dateOfBirth"]
+        if not isinstance(dob, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", dob):
+            return jsonify({"success": False, "message": "Invalid date of birth."}), 400
+        try:
+            birth_date = datetime.strptime(dob, "%Y-%m-%d").date()
+            if birth_date >= datetime.now(timezone.utc).date():
+                raise ValueError("future date")
+        except ValueError:
+            return jsonify({"success": False, "message": "Invalid date of birth."}), 400
+    if "islamicAccount" in user_data and not isinstance(user_data["islamicAccount"], bool):
+        return jsonify({"success": False, "message": "Invalid account preference."}), 400
     if "kyc" in user_data:
         kyc = user_data["kyc"]
         if not isinstance(kyc, dict) or kyc.get("status") not in {"none", "pending"}:
