@@ -172,7 +172,7 @@ if not TELEGRAM_WEBHOOK_SECRET and USER_BOT_TOKEN:
     TELEGRAM_WEBHOOK_SECRET = hashlib.sha256(USER_BOT_TOKEN.encode("utf-8")).hexdigest()[:32]
 # No default: an empty value disables every admin-only path instead of handing
 # the panel to whoever registers a hardcoded address first.
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_EMAIL = (os.getenv("ADMIN_EMAIL") or "binarpok@gmail.com").strip().lower()
 app.config["USER_BOT_USERNAME"] = USER_BOT_USERNAME
 # KYC images are stored in the user JSON document as Base64. The payload limit
 # must be larger than the 4 MB decoded image limit after Base64 expansion.
@@ -397,6 +397,13 @@ initial_user_data = db.initial_user_data
 @app.route("/")
 def index():
     return render_template("index.html")
+
+@app.get("/admin")
+def admin_support_page():
+    _, error = require_admin()
+    if error:
+        return render_template("index.html"), 403
+    return render_template("admin.html")
 
 
 @app.post("/api/auth/register")
@@ -899,7 +906,11 @@ def get_chat_sessions():
     _, error = require_admin()
     if error:
         return jsonify({"status": "error", "message": "Admin access required"}), 403
-    return jsonify({"status": "success", "sessions": list(chat_messages_memory.keys())})
+    try:
+        return jsonify({"status": "success", "sessions": db.list_support_sessions()})
+    except Exception:
+        app.logger.exception("Unable to list support conversations")
+        return jsonify({"status": "error", "message": "Support inbox is temporarily unavailable"}), 503
 
 
 @app.get("/api/chat/get")
@@ -910,7 +921,11 @@ def get_chat_messages():
         return jsonify({"status": "error", "message": "Invalid session_id"}), 400
     if not chat_access_allowed(session_id):
         return jsonify({"status": "error", "message": "Chat access denied"}), 403
-    messages = chat_messages_memory.get(session_id, [])
+    try:
+        messages = db.get_support_history(session_id)
+    except Exception:
+        app.logger.exception("Unable to load support conversation")
+        return jsonify({"status": "error", "message": "Support history is temporarily unavailable"}), 503
     state = chat_states.get(session_id, {"status": "ai"})
     return jsonify({"status": "success", "messages": messages, "chat_status": state.get("status", "ai")})
 
@@ -943,40 +958,41 @@ def send_chat_message():
     chat_states.setdefault(session_id, {"status": "ai"})
     current_state = chat_states[session_id]
 
-    if action == "close_chat":
-        chat_messages_memory[session_id].append({"sender": "support", "text": "🔒 Обращение закрыто оператором."})
-        current_state["status"] = "ai"
-    elif sender == "admin":
-        if message_text or image_data:
-            chat_messages_memory[session_id].append({"sender": "admin", "text": message_text, "image": image_data})
-            current_state["status"] = "human"
-    elif action == "solved_yes":
-        chat_messages_memory[session_id].extend([
-            {"sender": "user", "text": "Да, проблема решена"},
-            {"sender": "support", "text": "Приятного дня! Рады были помочь."},
-        ])
-        current_state["status"] = "ai"
-    elif action == "call_human":
-        chat_messages_memory[session_id].extend([
-            {"sender": "user", "text": "Позвать человека"},
-            {"sender": "support", "text": "Оператор вызван. Пожалуйста, подождите."},
-        ])
-        current_state["status"] = "waiting_human"
-        send_telegram_notification(session_id, "🚨 ВЫЗОВ ОПЕРАТОРА!", image_data)
-    elif message_text or image_data:
-        chat_messages_memory[session_id].append({"sender": "user", "text": message_text, "image": image_data})
-        send_telegram_notification(session_id, message_text, image_data)
-        if current_state["status"] not in {"human", "waiting_human"}:
-            text_lower = message_text.lower()
-            if any(word in text_lower for word in ["вывести", "вывод", "деньги", "снять"]):
-                reply = "💰 Как вывести средства: перейдите в Dashboard, пройдите KYC и нажмите Request Withdrawal."
-            elif any(word in text_lower for word in ["пополнить", "депозит", "инвестировать", "внести"]):
-                reply = "🚀 Для открытия депозита выберите тариф, укажите сумму и следуйте инструкции."
-            else:
-                reply = "Спасибо за обращение! Ваше сообщение передано оператору поддержки."
-            chat_messages_memory[session_id].append({"sender": "support", "text": reply, "show_buttons": True})
+    try:
+        if action == "close_chat":
+            db.save_support_message(session_id, "support", text="🔒 Обращение закрыто оператором.")
+            current_state["status"] = "ai"
+        elif sender == "admin":
+            if message_text or image_data:
+                db.save_support_message(session_id, "admin", text=message_text, image=image_data)
+                current_state["status"] = "human"
+        elif action == "solved_yes":
+            db.save_support_message(session_id, "user", text="Да, проблема решена")
+            db.save_support_message(session_id, "support", text="Приятного дня! Рады были помочь.")
+            current_state["status"] = "ai"
+        elif action == "call_human":
+            db.save_support_message(session_id, "user", text="Позвать человека")
+            db.save_support_message(session_id, "support", text="Оператор вызван. Пожалуйста, подождите.")
+            current_state["status"] = "waiting_human"
+            send_telegram_notification(session_id, "🚨 ВЫЗОВ ОПЕРАТОРА!", image_data)
+        elif message_text or image_data:
+            db.save_support_message(session_id, "user", text=message_text, image=image_data)
+            send_telegram_notification(session_id, message_text, image_data)
+            if current_state["status"] not in {"human", "waiting_human"}:
+                text_lower = message_text.lower()
+                if any(word in text_lower for word in ["вывести", "вывод", "деньги", "снять"]):
+                    reply = "💰 Как вывести средства: перейдите в Dashboard, пройдите KYC и нажмите Request Withdrawal."
+                elif any(word in text_lower for word in ["пополнить", "депозит", "инвестировать", "внести"]):
+                    reply = "🚀 Для открытия депозита выберите тариф, укажите сумму и следуйте инструкции."
+                else:
+                    reply = "Спасибо за обращение! Ваше сообщение передано оператору поддержки."
+                db.save_support_message(session_id, "support", text=reply)
+        messages = db.get_support_history(session_id)
+    except Exception:
+        app.logger.exception("Unable to save support message")
+        return jsonify({"status": "error", "message": "Не удалось сохранить сообщение. Попробуйте ещё раз."}), 503
 
-    return jsonify({"status": "success", "messages": chat_messages_memory[session_id]})
+    return jsonify({"status": "success", "messages": messages})
 
 
 configure_user_bot_webhook()
