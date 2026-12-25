@@ -813,6 +813,8 @@
                         <li>Net Profit: <span style="color: var(--accent);">+250%</span></li>
                     </ul>
                     <button class="btn" onclick="openModal('Pro', 100, 499)">Invest</button>
+                    <button class="btn" style="margin-top:10px;background:transparent;color:var(--accent);border:1px solid var(--accent);" onclick="buyProDemo()">Оплатить демо — $499</button>
+                    <p style="margin-top:8px;color:var(--text-muted);font-size:11px;">Тестовая покупка: $499 спишутся с доступного баланса. Пометка DEMO.</p>
                 </div>
 
                 <div class="plan-card">
@@ -2311,6 +2313,49 @@
             stepSuccess.style.display = 'none';
 
             modal.style.display = 'flex';
+        }
+
+        async function buyProDemo() {
+            if (!currentUserEmail) {
+                openAuthModal('login');
+                return;
+            }
+            if (!window.confirm('Купить Pro в DEMO-режиме за $499? Сумма будет списана с доступного баланса аккаунта.')) {
+                return;
+            }
+            const button = document.querySelector('.plan-card.featured button[onclick="buyProDemo()"]');
+            if (button) {
+                button.disabled = true;
+                button.textContent = 'Обработка...';
+            }
+            try {
+                const response = await fetch('/api/demo/purchase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        plan: 'Pro',
+                        request_key: (window.crypto && crypto.randomUUID)
+                            ? crypto.randomUUID()
+                            : 'demo-' + Date.now() + '-' + Math.random().toString(16).slice(2)
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Не удалось выполнить демо-покупку.');
+                }
+                if (result.user_data) {
+                    localStorage.setItem('user_data_' + currentUserEmail, JSON.stringify(result.user_data));
+                    loadUserData(currentUserEmail, result.user_data);
+                }
+                showCustomAlert('Pro куплен! $499 списаны с баланса. Операция сохранена как DEMO.', 'Покупка успешна');
+            } catch (error) {
+                showCustomAlert(error.message || 'Ошибка демо-покупки.', 'Покупка не выполнена');
+            } finally {
+                if (button) {
+                    button.disabled = false;
+                    button.textContent = 'Оплатить демо — $499';
+                }
+            }
         }
 
         function closeModal() {
