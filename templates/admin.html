@@ -1,132 +1,36 @@
- <!DOCTYPE html>
-  <html lang="ru">
-  <head>
-      <meta charset="UTF-8">
-      <title>Apex Admin | Support Center</title>
-      <style>
-          body { font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; height: 100vh; background: #1a1a1a; color: white; overflow: hidden; }
-          #sidebar { width: 350px; background: #252525; border-right: 1px solid #333; display: flex; flex-direction: column; }
-          .sidebar-header { padding: 20px; background: #333; font-weight: bold; text-align: center; font-size: 1.2em; border-bottom: 1px solid #444; }
-          .chat-list { overflow-y: auto; flex-grow: 1; }
-          .chat-item { padding: 15px; cursor: pointer; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; transition: 0.2s; }
-          .chat-item:hover { background: #3d3d3d; }
-          .chat-item.active { background: #4a4a4a; border-left: 4px solid #007bff; }
-          .user-info { display: flex; flex-direction: column; overflow: hidden; }
-          .user-email { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-          .last-msg { font-size: 0.85em; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-          .notification-dot { width: 12px; height: 12px; background: #ff4d4d; border-radius: 50%; flex-shrink: 0; margin-left: 10px; }
-          .has-new .notification-dot { display: block; }
-          .no-new .notification-dot { display: none; }
-
-          #chat-window { flex-grow: 1; display: flex; flex-direction: column; background: #121212; }
-          #chat-header { padding: 15px 20px; background: #252525; font-weight: bold; border-bottom: 1px solid #333; }
-          #messages-area { flex-grow: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-          .msg { max-width: 70%; padding: 10px 15px; border-radius: 15px; line-height: 1.4; font-size: 0.95em; }
-          .msg.user { align-self: flex-start; background: #333; color: #ddd; border-bottom-left-radius: 2px; }
-          .msg.admin { align-self: flex-end; background: #007bff; color: white; border-bottom-right-radius: 2px; }
-
-          #input-area { padding: 20px; background: #252525; display: flex; gap: 10px; border-top: 1px solid #333; }
-          #message-input { flex-grow: 1; padding: 12px; border-radius: 5px; border: 1px solid #444; background: #121212; color: white; outline: none; }
-          #send-btn { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
-          #send-btn:hover { background: #0056b3; }
-      </style>
-  </head>
-  <body>
-
-  <div id="sidebar">
-      <div class="sidebar-header">Apex Invest Admin</div>
-      <div id="chat-list" class="chat-list"></div>
-  </div>
-
-  <div id="chat-window">
-      <div id="chat-header">Выберите чат</div>
-      <div id="messages-area">
-          <div style="text-align: center; margin-top: 100px; color: #666;">Выберите пользователя слева, чтобы начать переписку</div>
-      </div>
-      <div id="input-area">
-          <input type="text" id="message-input" placeholder="Введите сообщение..." disabled>
-          <button id="send-btn" disabled>Отправить</button>
-      </div>
-  </div>
-
-  <script>
-      // ЗАМЕНИТЕ ЭТУ ССЫЛКУ НА ВАШУ ССЫЛКУ CLOUDFLARE WORKER
-      const WORKER_URL = "https://icy-wind-157c.binarpok.workers.dev";
-      let currentSessionId = null;
-
-      async function loadChats() {
-          try {
-              const res = await fetch(`${WORKER_URL}/api/chat/list`);
-              const chats = await res.json();
-              const list = document.getElementById('chat-list');
-              list.innerHTML = '';
-
-              chats.forEach(chat => {
-                  const div = document.createElement('div');
-                  div.className = `chat-item ${chat.has_new ? 'has-new' : 'no-new'}`;
-                  const info = document.createElement('div');
-                  info.className = 'user-info';
-                  const email = document.createElement('div');
-                  email.className = 'user-email';
-                  email.textContent = String(chat.session_id || '');
-                  const lastMessage = document.createElement('div');
-                  lastMessage.className = 'last-msg';
-                  lastMessage.textContent = String(chat.last_msg || '');
-                  info.append(email, lastMessage);
-                  const dot = document.createElement('div');
-                  dot.className = 'notification-dot';
-                  div.append(info, dot);
-                  div.onclick = () => selectChat(chat.session_id);
-                  list.appendChild(div);
-              });
-          } catch (e) { console.error("Ошибка загрузки списка чатов:", e); }
-      }
-
-      async function selectChat(sessionId) {
-          currentSessionId = sessionId;
-          document.getElementById('chat-header').innerText = `Чат с: ${sessionId}`;
-          document.getElementById('message-input').disabled = false;
-          document.getElementById('send-btn').disabled = false;
-
-          document.querySelectorAll('.chat-item').forEach(el => el.classList.remove('active'));
-
-          const res = await fetch(`${WORKER_URL}/api/chat/get?session_id=${sessionId}`);
-          const messages = await res.json();
-          const area = document.getElementById('messages-area');
-          area.innerHTML = '';
-
-          messages.forEach(m => {
-              const div = document.createElement('div');
-              div.className = `msg ${m.sender === 'admin' ? 'admin' : 'user'}`;
-              div.innerText = m.text || "[Медиа/Фото]";
-              area.appendChild(div);
-          });
-          area.scrollTop = area.scrollHeight;
-
-          // После открытия чата помечаем сообщения как прочитанные (опционально, через API)
-      }
-
-      async function sendMessage() {
-          const input = document.getElementById('message-input');
-          const text = input.value.trim();
-          if (!text || !currentSessionId) return;
-
-          try {
-              await fetch(`${WORKER_URL}/api/chat/send`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ session_id: currentSessionId, text: text })
-              });
-              input.value = '';
-              selectChat(currentSessionId);
-          } catch (e) { alert("Ошибка при отправке"); }
-      }
-
-      document.getElementById('send-btn').onclick = sendMessage;
-      document.getElementById('message-input').onkeypress = (e) => { if(e.key === 'Enter') sendMessage(); };
-
-      setInterval(loadChats, 5000);
-      loadChats();
-  </script>
-  </body>
-  </html>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apex Invest — админ-чат</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;background:#10131b;color:#eef2ff;font:14px Segoe UI,sans-serif}
+#sidebar{width:340px;min-width:250px;background:#171c27;border-right:1px solid #293244;display:flex;flex-direction:column}
+.top{padding:20px;border-bottom:1px solid #293244}.top strong{font-size:18px}.top small{display:block;color:#91a0b8;margin-top:5px}
+#chat-list{overflow:auto;flex:1}.chat-item{padding:15px 18px;border-bottom:1px solid #242d3d;cursor:pointer}.chat-item:hover,.chat-item.active{background:#222c3d}.chat-item.active{box-shadow:inset 3px 0 #4c8dff}
+.email{font-weight:600;overflow-wrap:anywhere}.last{color:#91a0b8;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chat{flex:1;min-width:0;display:flex;flex-direction:column}#header{padding:18px 22px;background:#171c27;border-bottom:1px solid #293244;font-weight:600}
+#messages{flex:1;overflow:auto;padding:22px;display:flex;flex-direction:column;gap:12px}.msg{max-width:min(680px,78%);padding:11px 15px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.msg.user{align-self:flex-start;background:#242d3d}.msg.admin,.msg.support{align-self:flex-end;background:#245db5}.msg img{display:block;max-width:260px;max-height:260px;margin-top:8px;border-radius:8px}
+#composer{display:flex;gap:10px;padding:16px;background:#171c27;border-top:1px solid #293244}
+#message{flex:1;min-width:0;background:#10131b;color:white;border:1px solid #354158;border-radius:9px;padding:12px;outline:none}
+button{border:0;border-radius:9px;padding:0 20px;background:#3478e5;color:white;font-weight:600;cursor:pointer}button:disabled,#message:disabled{opacity:.45;cursor:not-allowed}
+.empty{color:#8290a8;text-align:center;margin:auto}
+@media(max-width:650px){#sidebar{width:42%;min-width:130px}.top{padding:13px}.top strong{font-size:15px}.chat-item{padding:12px}.msg{max-width:92%}#composer{padding:10px}button{padding:0 12px}}
+</style></head>
+<body>
+<aside id="sidebar"><div class="top"><strong>Apex Invest</strong><small>Админ-чат поддержки</small></div><div id="chat-list"><div class="empty">Загрузка обращений…</div></div></aside>
+<main id="chat"><div id="header">Выберите обращение</div><div id="messages"><div class="empty">Предыдущие и новые обращения появятся здесь.</div></div>
+<form id="composer"><input id="message" placeholder="Напишите ответ…" autocomplete="off" disabled><button id="send" type="submit" disabled>Отправить</button></form></main>
+<script>
+let activeSession=null;
+const list=document.getElementById('chat-list'),area=document.getElementById('messages'),input=document.getElementById('message'),send=document.getElementById('send'),header=document.getElementById('header');
+async function api(url,options){const response=await fetch(url,options||{});const data=await response.json();if(!response.ok||data.status==='error')throw new Error(data.message||'Ошибка запроса');return data}
+async function loadChats(){try{const data=await api('/api/chat/sessions');const sessions=data.sessions||[];list.replaceChildren();if(!sessions.length){const e=document.createElement('div');e.className='empty';e.textContent='Пока нет обращений';list.appendChild(e);return}
+sessions.forEach(chat=>{const id=typeof chat==='string'?chat:chat.session_id;const item=document.createElement('div');item.className='chat-item'+(id===activeSession?' active':'');const name=document.createElement('div');name.className='email';name.textContent=id;const last=document.createElement('div');last.className='last';last.textContent=typeof chat==='string'?'':(chat.last_msg||'');item.append(name,last);item.onclick=()=>selectChat(id);list.appendChild(item)})}catch(error){list.textContent=error.message}}
+function renderMessages(messages){area.replaceChildren();(messages||[]).forEach(m=>{const bubble=document.createElement('div');bubble.className='msg '+(m.sender==='admin'||m.sender==='support'?m.sender:'user');if(m.text)bubble.appendChild(document.createTextNode(m.text));if(m.image&&/^(data:image\/|https:\/\/)/i.test(m.image)){const img=document.createElement('img');img.src=m.image;img.alt='Вложение';bubble.appendChild(img)}area.appendChild(bubble)});area.scrollTop=area.scrollHeight}
+async function loadMessages(){if(!activeSession)return;try{const data=await api('/api/chat/get?session_id='+encodeURIComponent(activeSession));renderMessages(data.messages)}catch(error){header.textContent=error.message}}
+async function selectChat(id){activeSession=id;header.textContent='Чат с: '+id;input.disabled=false;send.disabled=false;await loadChats();await loadMessages()}
+document.getElementById('composer').addEventListener('submit',async e=>{e.preventDefault();const text=input.value.trim();if(!text||!activeSession)return;send.disabled=true;try{const data=await api('/api/chat/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:activeSession,message:text,sender:'admin'})});input.value='';renderMessages(data.messages);await loadChats()}catch(error){alert(error.message)}finally{send.disabled=false}});
+loadChats();setInterval(async()=>{await loadChats();if(activeSession)await loadMessages()},4000);
+</script></body></html>
