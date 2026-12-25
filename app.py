@@ -710,7 +710,7 @@ def save_user_data():
         return jsonify({"success": False, "message": "Invalid phone number."}), 400
     if "dateOfBirth" in user_data:
         dob = user_data["dateOfBirth"]
-                if not isinstance(dob, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dob):
+        if not isinstance(dob, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dob):
             return jsonify({"success": False, "message": "Invalid date of birth."}), 400
         try:
             birth_date = datetime.strptime(dob, "%Y-%m-%d").date()
