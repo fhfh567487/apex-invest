@@ -64,6 +64,12 @@ def test_unknown_method_is_rejected(client):
     assert response.status_code == 400
 
 
+def test_bank_card_is_not_an_allowed_deposit_method(client):
+    login(client)
+    response = client.post("/api/deposits", json={"amount": 50, "method": "Bank Card"})
+    assert response.status_code == 400
+
+
 def test_method_without_configured_details_is_rejected(client, monkeypatch):
     login(client)
     monkeypatch.delenv("DEPOSIT_USDT_TRC20", raising=False)
