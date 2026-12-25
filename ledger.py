@@ -385,36 +385,6 @@ def settle_withdrawal(connection, username, amount, reference=None, idempotency_
     return Decimal(row[0])
 
 
-def debit_demo_purchase(username, amount, reference, idempotency_key):
-    """Charge an explicitly labelled demo purchase against available ledger funds."""
-    username = (username or "").strip().lower()
-    money = parse_amount(amount, maximum=Decimal("499"))
-    if not idempotency_key or len(str(idempotency_key)) > 128:
-        raise InvalidAmount("Invalid purchase request key")
-    with db.get_connection() as connection:
-        ensure_account(connection, username)
-        if _applied(connection, idempotency_key):
-            row = connection.execute(
-                "SELECT balance FROM accounts WHERE username = %s", (username,)
-            ).fetchone()
-            return {"balance": Decimal(row[0]), "duplicate": True}
-        row = connection.execute(
-            """UPDATE accounts
-               SET balance = balance - %s, updated_at = NOW()
-               WHERE username = %s AND balance - reserved >= %s
-               RETURNING balance""",
-            (money, username, money),
-        ).fetchone()
-        if not row:
-            raise InsufficientFunds("Not enough available balance")
-        _write_entry(
-            connection, username, "adjustment", -money, row[0],
-            (reference or "DEMO_PURCHASE")[:256], str(idempotency_key),
-        )
-        connection.commit()
-    return {"balance": Decimal(row[0]), "duplicate": False}
-
-
 def get_transactions(username, limit=50):
     """Display-ready list built from real deposit and withdrawal rows."""
     username = (username or "").strip().lower()
@@ -428,14 +398,6 @@ def get_transactions(username, limit=50):
         withdrawals = connection.execute(
             """SELECT id, amount, method, status, created_at
                FROM withdrawal_requests WHERE username = %s ORDER BY id DESC LIMIT %s""",
-            (username, limit),
-        ).fetchall()
-        demo_purchases = connection.execute(
-            """SELECT id, amount, reference, created_at
-               FROM ledger_entries
-               WHERE username = %s AND entry_type = 'adjustment'
-                 AND reference LIKE 'DEMO_PURCHASE:%%'
-               ORDER BY id DESC LIMIT %s""",
             (username, limit),
         ).fetchall()
 
@@ -468,18 +430,6 @@ def get_transactions(username, limit=50):
             "method": method or "",
             "details": f"Withdrawal request #{request_id}",
             "status": status_labels.get(status, status),
-            "date": created_at.strftime("%d.%m.%Y") if created_at else "",
-            "createdAt": created_at.isoformat() if created_at else "",
-        })
-    for entry_id, amount, reference, created_at in demo_purchases:
-        plan_name = str(reference or "DEMO_PURCHASE:Pro").split(":", 1)[-1]
-        items.append({
-            "id": f"demo-purchase-{entry_id}",
-            "type": "PURCHASE",
-            "amount": abs(float(Decimal(amount))),
-            "method": "Demo balance",
-            "details": f"{plan_name} plan · DEMO",
-            "status": "Completed · DEMO",
             "date": created_at.strftime("%d.%m.%Y") if created_at else "",
             "createdAt": created_at.isoformat() if created_at else "",
         })
@@ -795,36 +745,6 @@ def settle_withdrawal(connection, username, amount, reference=None, idempotency_
     return Decimal(row[0])
 
 
-def debit_demo_purchase(username, amount, reference, idempotency_key):
-    """Charge an explicitly labelled demo purchase against available ledger funds."""
-    username = (username or "").strip().lower()
-    money = parse_amount(amount, maximum=Decimal("499"))
-    if not idempotency_key or len(str(idempotency_key)) > 128:
-        raise InvalidAmount("Invalid purchase request key")
-    with db.get_connection() as connection:
-        ensure_account(connection, username)
-        if _applied(connection, idempotency_key):
-            row = connection.execute(
-                "SELECT balance FROM accounts WHERE username = %s", (username,)
-            ).fetchone()
-            return {"balance": Decimal(row[0]), "duplicate": True}
-        row = connection.execute(
-            """UPDATE accounts
-               SET balance = balance - %s, updated_at = NOW()
-               WHERE username = %s AND balance - reserved >= %s
-               RETURNING balance""",
-            (money, username, money),
-        ).fetchone()
-        if not row:
-            raise InsufficientFunds("Not enough available balance")
-        _write_entry(
-            connection, username, "adjustment", -money, row[0],
-            (reference or "DEMO_PURCHASE")[:256], str(idempotency_key),
-        )
-        connection.commit()
-    return {"balance": Decimal(row[0]), "duplicate": False}
-
-
 def get_transactions(username, limit=50):
     """Display-ready list built from real deposit and withdrawal rows."""
     username = (username or "").strip().lower()
@@ -838,14 +758,6 @@ def get_transactions(username, limit=50):
         withdrawals = connection.execute(
             """SELECT id, amount, method, status, created_at
                FROM withdrawal_requests WHERE username = %s ORDER BY id DESC LIMIT %s""",
-            (username, limit),
-        ).fetchall()
-        demo_purchases = connection.execute(
-            """SELECT id, amount, reference, created_at
-               FROM ledger_entries
-               WHERE username = %s AND entry_type = 'adjustment'
-                 AND reference LIKE 'DEMO_PURCHASE:%%'
-               ORDER BY id DESC LIMIT %s""",
             (username, limit),
         ).fetchall()
 
@@ -878,18 +790,6 @@ def get_transactions(username, limit=50):
             "method": method or "",
             "details": f"Withdrawal request #{request_id}",
             "status": status_labels.get(status, status),
-            "date": created_at.strftime("%d.%m.%Y") if created_at else "",
-            "createdAt": created_at.isoformat() if created_at else "",
-        })
-    for entry_id, amount, reference, created_at in demo_purchases:
-        plan_name = str(reference or "DEMO_PURCHASE:Pro").split(":", 1)[-1]
-        items.append({
-            "id": f"demo-purchase-{entry_id}",
-            "type": "PURCHASE",
-            "amount": abs(float(Decimal(amount))),
-            "method": "Demo balance",
-            "details": f"{plan_name} plan · DEMO",
-            "status": "Completed · DEMO",
             "date": created_at.strftime("%d.%m.%Y") if created_at else "",
             "createdAt": created_at.isoformat() if created_at else "",
         })
@@ -1207,36 +1107,6 @@ def settle_withdrawal(connection, username, amount, reference=None, idempotency_
     return Decimal(row[0])
 
 
-def debit_demo_purchase(username, amount, reference, idempotency_key):
-    """Charge an explicitly labelled demo purchase against available ledger funds."""
-    username = (username or "").strip().lower()
-    money = parse_amount(amount, maximum=Decimal("499"))
-    if not idempotency_key or len(str(idempotency_key)) > 128:
-        raise InvalidAmount("Invalid purchase request key")
-    with db.get_connection() as connection:
-        ensure_account(connection, username)
-        if _applied(connection, idempotency_key):
-            row = connection.execute(
-                "SELECT balance FROM accounts WHERE username = %s", (username,)
-            ).fetchone()
-            return {"balance": Decimal(row[0]), "duplicate": True}
-        row = connection.execute(
-            """UPDATE accounts
-               SET balance = balance - %s, updated_at = NOW()
-               WHERE username = %s AND balance - reserved >= %s
-               RETURNING balance""",
-            (money, username, money),
-        ).fetchone()
-        if not row:
-            raise InsufficientFunds("Not enough available balance")
-        _write_entry(
-            connection, username, "adjustment", -money, row[0],
-            (reference or "DEMO_PURCHASE")[:256], str(idempotency_key),
-        )
-        connection.commit()
-    return {"balance": Decimal(row[0]), "duplicate": False}
-
-
 def get_transactions(username, limit=50):
     """Display-ready list built from real deposit and withdrawal rows."""
     username = (username or "").strip().lower()
@@ -1250,14 +1120,6 @@ def get_transactions(username, limit=50):
         withdrawals = connection.execute(
             """SELECT id, amount, method, status, created_at
                FROM withdrawal_requests WHERE username = %s ORDER BY id DESC LIMIT %s""",
-            (username, limit),
-        ).fetchall()
-        demo_purchases = connection.execute(
-            """SELECT id, amount, reference, created_at
-               FROM ledger_entries
-               WHERE username = %s AND entry_type = 'adjustment'
-                 AND reference LIKE 'DEMO_PURCHASE:%%'
-               ORDER BY id DESC LIMIT %s""",
             (username, limit),
         ).fetchall()
 
@@ -1290,18 +1152,6 @@ def get_transactions(username, limit=50):
             "method": method or "",
             "details": f"Withdrawal request #{request_id}",
             "status": status_labels.get(status, status),
-            "date": created_at.strftime("%d.%m.%Y") if created_at else "",
-            "createdAt": created_at.isoformat() if created_at else "",
-        })
-    for entry_id, amount, reference, created_at in demo_purchases:
-        plan_name = str(reference or "DEMO_PURCHASE:Pro").split(":", 1)[-1]
-        items.append({
-            "id": f"demo-purchase-{entry_id}",
-            "type": "PURCHASE",
-            "amount": abs(float(Decimal(amount))),
-            "method": "Demo balance",
-            "details": f"{plan_name} plan · DEMO",
-            "status": "Completed · DEMO",
             "date": created_at.strftime("%d.%m.%Y") if created_at else "",
             "createdAt": created_at.isoformat() if created_at else "",
         })
@@ -1618,36 +1468,6 @@ def settle_withdrawal(connection, username, amount, reference=None, idempotency_
     return Decimal(row[0])
 
 
-def debit_demo_purchase(username, amount, reference, idempotency_key):
-    """Charge an explicitly labelled demo purchase against available ledger funds."""
-    username = (username or "").strip().lower()
-    money = parse_amount(amount, maximum=Decimal("499"))
-    if not idempotency_key or len(str(idempotency_key)) > 128:
-        raise InvalidAmount("Invalid purchase request key")
-    with db.get_connection() as connection:
-        ensure_account(connection, username)
-        if _applied(connection, idempotency_key):
-            row = connection.execute(
-                "SELECT balance FROM accounts WHERE username = %s", (username,)
-            ).fetchone()
-            return {"balance": Decimal(row[0]), "duplicate": True}
-        row = connection.execute(
-            """UPDATE accounts
-               SET balance = balance - %s, updated_at = NOW()
-               WHERE username = %s AND balance - reserved >= %s
-               RETURNING balance""",
-            (money, username, money),
-        ).fetchone()
-        if not row:
-            raise InsufficientFunds("Not enough available balance")
-        _write_entry(
-            connection, username, "adjustment", -money, row[0],
-            (reference or "DEMO_PURCHASE")[:256], str(idempotency_key),
-        )
-        connection.commit()
-    return {"balance": Decimal(row[0]), "duplicate": False}
-
-
 def get_transactions(username, limit=50):
     """Display-ready list built from real deposit and withdrawal rows."""
     username = (username or "").strip().lower()
@@ -1661,14 +1481,6 @@ def get_transactions(username, limit=50):
         withdrawals = connection.execute(
             """SELECT id, amount, method, status, created_at
                FROM withdrawal_requests WHERE username = %s ORDER BY id DESC LIMIT %s""",
-            (username, limit),
-        ).fetchall()
-        demo_purchases = connection.execute(
-            """SELECT id, amount, reference, created_at
-               FROM ledger_entries
-               WHERE username = %s AND entry_type = 'adjustment'
-                 AND reference LIKE 'DEMO_PURCHASE:%%'
-               ORDER BY id DESC LIMIT %s""",
             (username, limit),
         ).fetchall()
 
@@ -1701,18 +1513,6 @@ def get_transactions(username, limit=50):
             "method": method or "",
             "details": f"Withdrawal request #{request_id}",
             "status": status_labels.get(status, status),
-            "date": created_at.strftime("%d.%m.%Y") if created_at else "",
-            "createdAt": created_at.isoformat() if created_at else "",
-        })
-    for entry_id, amount, reference, created_at in demo_purchases:
-        plan_name = str(reference or "DEMO_PURCHASE:Pro").split(":", 1)[-1]
-        items.append({
-            "id": f"demo-purchase-{entry_id}",
-            "type": "PURCHASE",
-            "amount": abs(float(Decimal(amount))),
-            "method": "Demo balance",
-            "details": f"{plan_name} plan · DEMO",
-            "status": "Completed · DEMO",
             "date": created_at.strftime("%d.%m.%Y") if created_at else "",
             "createdAt": created_at.isoformat() if created_at else "",
         })
