@@ -314,6 +314,29 @@ def get_support_history(session_id):
         ).fetchall()
         return [{"id": r[0], "session_id": r[1], "sender": r[2], "text": r[3], "image": r[4], "created_at": r[5].isoformat()} for r in rows]
 
+def list_support_sessions():
+    """List conversations with their latest message for the protected admin inbox."""
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT session_id, MAX(id) AS latest_id
+               FROM support_messages GROUP BY session_id ORDER BY latest_id DESC"""
+        ).fetchall()
+        sessions = []
+        for session_id, _ in rows:
+            last = connection.execute(
+                """SELECT text, sender, created_at FROM support_messages
+                   WHERE session_id = %s ORDER BY id DESC LIMIT 1""",
+                (session_id,),
+            ).fetchone()
+            sessions.append({
+                "session_id": session_id,
+                "last_msg": (last[0] or "[Фото/вложение]")[:180],
+                "sender": last[1],
+                "created_at": last[2].isoformat() if last[2] else None,
+            })
+        return sessions
+
+
 
 def _apply_ledger_overlay(user_data, email):
     """Replace legacy JSON money fields with the authoritative ledger values."""
