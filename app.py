@@ -302,26 +302,31 @@ def send_kyc_telegram_notification(email, user_data):
             return
 
         file_data = str(kyc.get("fileData") or "")
-        if file_data.startswith("data:image/") and "," in file_data:
+        if file_data.startswith(("data:image/", "data:application/pdf")) and "," in file_data:
             header, encoded = file_data.split(",", 1)
             mime = header[5:].split(";", 1)[0].lower()
-            if mime in {"image/jpeg", "image/png", "image/webp"}:
+            allowed_mimes = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+            if mime in allowed_mimes:
                 try:
-                    photo = base64.b64decode(encoded, validate=True)
-                    if 0 < len(photo) <= MAX_IMAGE_BYTES:
-                        photo_response = requests.post(
-                            f"{api}/sendPhoto",
+                    document_bytes = base64.b64decode(encoded, validate=True)
+                    if 0 < len(document_bytes) <= MAX_IMAGE_BYTES:
+                        if mime == "application/pdf":
+                            endpoint, field, filename = "sendDocument", "document", f"kyc-{reference}.pdf"
+                        else:
+                            endpoint, field, filename = "sendPhoto", "photo", f"kyc-{reference}.{mime.split('/')[-1]}"
+                        document_response = requests.post(
+                            f"{api}/{endpoint}",
                             data={"chat_id": SUPPORT_ADMIN_CHAT_ID, "caption": f"Документ к заявке {reference}"},
-                            files={"photo": (f"kyc-{reference}.jpg", photo, mime)},
+                            files={field: (filename, document_bytes, mime)},
                             timeout=20,
                         )
-                        photo_result = photo_response.json() if photo_response.content else {}
-                        if not photo_response.ok or not photo_result.get("ok"):
-                            app.logger.error("KYC document photo delivery failed: %s", photo_result.get("description", photo_response.status_code))
+                        document_result = document_response.json() if document_response.content else {}
+                        if not document_response.ok or not document_result.get("ok"):
+                            app.logger.error("KYC document delivery failed: %s", document_result.get("description", document_response.status_code))
                 except (ValueError, binascii.Error):
-                    app.logger.warning("KYC document image is not valid base64 for application %s", reference)
+                    app.logger.warning("KYC document is not valid base64 for application %s", reference)
         else:
-            requests.post(f"{api}/sendMessage", json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": f"⚠️ Фото документа для заявки {reference} не найдено или имеет неподдерживаемый формат."}, timeout=8)
+            requests.post(f"{api}/sendMessage", json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": f"⚠️ Фото или PDF документа для заявки {reference} не найдено либо имеет неподдерживаемый формат."}, timeout=8)
     except (requests.RequestException, ValueError) as exc:
         app.logger.exception("KYC Telegram notification failed: %s", exc)
 
