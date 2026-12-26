@@ -266,8 +266,8 @@ def configure_support_bot_webhook():
 
 def send_kyc_telegram_notification(email, user_data):
     """Send the submitted KYC details and document to the configured private admin chat."""
-    if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID:
-        app.logger.error("KYC submitted but SUPPORT_BOT_TOKEN/SUPPORT_ADMIN_CHAT_ID are not configured")
+    if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID or not str(SUPPORT_ADMIN_CHAT_ID).strip().isdigit():
+        app.logger.error("KYC bot requires SUPPORT_BOT_TOKEN and a private-chat numeric SUPPORT_ADMIN_CHAT_ID")
         return
     reference = kyc_reference(email)
     name = " ".join(part for part in (str(user_data.get("firstName") or "").strip(), str(user_data.get("lastName") or "").strip()) if part) or "Не указано"
@@ -370,6 +370,12 @@ def process_kyc_telegram_callback(update):
             timeout=8,
         )
         if message.get("chat") and message.get("message_id"):
+            requests.post(
+                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/editMessageReplyMarkup",
+                json={"chat_id": message["chat"]["id"], "message_id": message["message_id"],
+                      "reply_markup": {"inline_keyboard": []}},
+                timeout=8,
+            )
             requests.post(
                 f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
                 json={"chat_id": message["chat"]["id"], "text": answer},
@@ -880,7 +886,7 @@ def save_user_data():
     if "kyc" in user_data and previous_kyc_status != "pending":
         try:
             notification_data = dict(previous_user_data)
-            notification_data.update({key: value for key, value in user_data.items() if key != "kyc"})
+            notification_data.update(user_data)
             send_kyc_telegram_notification(email, notification_data)
         except Exception:
             app.logger.exception("Unable to send KYC notification")
