@@ -3023,7 +3023,7 @@ input:focus, select:focus, textarea:focus {
                     node.__apexOriginalText = node.nodeValue;
                 }
                 const original = node.__apexOriginalText;
-                const match = original.match(/^(\\s*)([\\s\\S]*?)(\\s*)$/);
+                const match = original.match(/^(\s*)([\s\S]*?)(\s*)$/);
                 const leading = match ? match[1] : '';
                 const core = match ? match[2] : original;
                 const trailing = match ? match[3] : '';
