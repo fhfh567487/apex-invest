@@ -37,6 +37,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=_is_production,
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
 )
 _db_ready = False
 _db_lock = threading.Lock()
@@ -351,6 +352,7 @@ def verification_payload(result, email):
 
 def begin_session(email):
     session.clear()
+    session.permanent = True
     session["email"] = email
     session["email_verified"] = True
     session["chat_token"] = secrets.token_urlsafe(32)
