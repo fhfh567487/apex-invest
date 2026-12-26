@@ -28,6 +28,18 @@
         .language-switch { display:flex; gap:4px; padding:3px; border:1px solid rgba(255,255,255,.14); border-radius:8px; background:rgba(255,255,255,.04); }
         .language-btn { border:0; border-radius:5px; padding:6px 9px; color:var(--text-muted); background:transparent; font-size:11px; font-weight:800; cursor:pointer; }
         .language-btn.active { color:#000; background:var(--accent); }
+        .settings-wrap { position:relative; }
+        .settings-toggle { display:flex; align-items:center; gap:7px; padding:8px 11px; border:1px solid rgba(255,255,255,.14); border-radius:8px; background:rgba(255,255,255,.04); color:var(--text-main); font-size:12px; font-weight:700; cursor:pointer; transition:background .2s,border-color .2s; }
+        .settings-toggle:hover { background:rgba(255,255,255,.09); border-color:var(--accent); }
+        .settings-icon { font-size:16px; transition:transform .35s ease; }
+        .settings-toggle[aria-expanded="true"] .settings-icon { transform:rotate(70deg); }
+        .settings-panel { position:absolute; z-index:1000; top:calc(100% + 10px); right:0; min-width:190px; padding:14px; border:1px solid rgba(255,255,255,.14); border-radius:12px; background:#111827; box-shadow:0 16px 40px rgba(0,0,0,.4); animation:settingsPop .2s ease both; }
+        .settings-panel[hidden] { display:none; }
+        .settings-panel-title { margin-bottom:10px; color:var(--text-muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.7px; }
+        @keyframes settingsPop { from { opacity:0; transform:translateY(-7px) scale(.98); } to { opacity:1; transform:translateY(0) scale(1); } }
+        @keyframes languageFade { 0% { opacity:1; transform:translateY(0); } 35% { opacity:.48; transform:translateY(3px); } 100% { opacity:1; transform:translateY(0); } }
+        .language-animating { animation:languageFade .38s ease; }
+        @media (prefers-reduced-motion: reduce) { .language-animating,.settings-panel { animation:none !important; } .settings-icon { transition:none; } }
         @media (max-width:480px) { .language-btn { padding:6px 7px; } .header-left { flex-wrap:wrap; } }
         .auth-btn { padding: 8px 16px; font-size: 12px; font-weight: 700; border-radius: 6px; cursor: pointer; text-transform: uppercase; transition: all 0.3s ease; -webkit-tap-highlight-color: transparent; }
         .auth-btn.login { background: transparent; border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; }
@@ -555,9 +567,17 @@
     <header>
         <div class="header-left">
             <div class="logo" onclick="toggleDashboard(false)">Apex <span>Invest</span></div>
-            <div class="language-switch" aria-label="Language">
-                <button type="button" class="language-btn" data-language="en" onclick="setSiteLanguage('en')">EN</button>
-                <button type="button" class="language-btn" data-language="ru" onclick="setSiteLanguage('ru')">RU</button>
+            <div class="settings-wrap">
+                <button type="button" class="settings-toggle" id="settingsToggle" onclick="toggleSettingsMenu()" aria-expanded="false" aria-controls="settingsPanel">
+                    <span class="settings-icon">⚙</span><span class="settings-label" data-settings-label>Settings</span>
+                </button>
+                <div class="settings-panel" id="settingsPanel" hidden>
+                    <div class="settings-panel-title" data-settings-title>Language / Язык</div>
+                    <div class="language-switch" aria-label="Language">
+                        <button type="button" class="language-btn" data-language="en" onclick="setSiteLanguage('en')">EN</button>
+                        <button type="button" class="language-btn" data-language="ru" onclick="setSiteLanguage('ru')">RU</button>
+                    </div>
+                </div>
             </div>
             <div class="auth-buttons" id="authButtonsBlock">
                 <button class="auth-btn login" onclick="openAuthModal('login')">Sign In</button>
@@ -2737,8 +2757,31 @@
             "Введите сообщение...":"Type a message...","Отправить":"Send","Закрыть":"Close",
             "-- Выберите чат пользователя --":"-- Select a user chat --","Прикрепить скриншот":"Attach screenshot"
         };
+        function toggleSettingsMenu(force) {
+            const panel = document.getElementById('settingsPanel');
+            const button = document.getElementById('settingsToggle');
+            if (!panel || !button) return;
+            const shouldOpen = typeof force === 'boolean' ? force : panel.hidden;
+            panel.hidden = !shouldOpen;
+            button.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+        }
+        document.addEventListener('click', event => {
+            const wrap = document.querySelector('.settings-wrap');
+            if (wrap && !wrap.contains(event.target)) toggleSettingsMenu(false);
+        });
         function setSiteLanguage(language) {
             const lang = language === 'ru' ? 'ru' : 'en';
+            const previousLang = document.documentElement.lang || 'en';
+            if (previousLang !== lang) {
+                ['header', '#mainPageContent', '#userDashboard', '#adminSection', 'footer'].forEach(selector => {
+                    document.querySelectorAll(selector).forEach(element => {
+                        element.classList.remove('language-animating');
+                        void element.offsetWidth;
+                        element.classList.add('language-animating');
+                    });
+                });
+                window.setTimeout(() => document.querySelectorAll('.language-animating').forEach(element => element.classList.remove('language-animating')), 420);
+            }
             document.documentElement.lang = lang;
             try { localStorage.setItem('apex_site_language', lang); } catch (error) {}
             document.querySelectorAll('.language-btn').forEach(button => {
@@ -2770,6 +2813,8 @@
                     else element.setAttribute(attr, original);
                 });
             });
+            document.querySelectorAll('[data-settings-label]').forEach(node => node.textContent = lang === 'ru' ? 'Настройки' : 'Settings');
+            document.querySelectorAll('[data-settings-title]').forEach(node => node.textContent = lang === 'ru' ? 'Язык интерфейса' : 'Interface language');
             document.title = lang === 'ru' ? 'Apex Invest — Инвестиции в Tesla' : 'Apex Invest — All Funds to Tesla';
         }
         window.setSiteLanguage = setSiteLanguage;
