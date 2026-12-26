@@ -977,6 +977,35 @@ def create_deposit():
     }), 201
 
 
+@app.get("/api/user/portfolio")
+def user_portfolio():
+    """Return the authenticated user's server-side ledger summary and real activity."""
+    email, error = require_login()
+    if error:
+        return error
+    try:
+        summary = ledger.get_summary(email)
+        transactions = ledger.get_transactions(email, limit=200)
+        return jsonify({
+            "success": True,
+            "summary": {
+                "balance": float(summary["balance"]),
+                "available": float(summary["available"]),
+                "reserved": float(summary["reserved"]),
+                "total_invested": float(summary["total_invested"]),
+                "total_profit": float(summary["total_profit"]),
+                "confirmed_deposits": int(summary["active_deposits"]),
+            },
+            "transactions": transactions,
+        }), 200
+    except Exception:
+        app.logger.exception("Unable to load portfolio for authenticated user")
+        return jsonify({
+            "success": False,
+            "message": "Portfolio is temporarily unavailable. Please try again.",
+        }), 503
+
+
 @app.get("/api/deposits")
 def list_my_deposits():
     email, error = require_login()
