@@ -245,7 +245,7 @@ def send_kyc_telegram_notification(email, user_data):
     approve_url = f"{TELEGRAM_PUBLIC_URL}/admin/kyc?ref={reference}&action=approve"
     reject_url = f"{TELEGRAM_PUBLIC_URL}/admin/kyc?ref={reference}&action=reject"
     name = " ".join(part for part in (str(user_data.get("firstName") or "").strip(), str(user_data.get("lastName") or "").strip()) if part) or "Имя не указано"
-    text = ("🪪 *Новая заявка KYC*\n\n" f"*Заявитель:* {name}\n" f"*Номер заявки:* {reference}\n" "Личные данные и документ доступны только в защищённой админ-панели.")
+    text = ("🪪 Новая заявка KYC\n\n" f"Заявитель: {name}\n" f"Номер заявки: {reference}\n" "Личные данные и документ доступны только в защищённой админ-панели.")
     try:
         response = requests.post(
             f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
