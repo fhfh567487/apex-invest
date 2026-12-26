@@ -537,6 +537,40 @@
             .stat-label { font-size: 8px; }
             .plan-card { padding-left: 13px; padding-right: 13px; }
         }
+        /* Scroll reveal: transactions and investment plans */
+        .scroll-reveal {
+            opacity: 0;
+            transform: translate3d(0, 34px, 0) scale(.985);
+            filter: blur(3px);
+            transition:
+                opacity .75s cubic-bezier(.2,.7,.2,1),
+                transform .75s cubic-bezier(.2,.7,.2,1),
+                filter .75s ease;
+            transition-delay: var(--reveal-delay, 0ms);
+            will-change: opacity, transform, filter;
+        }
+        .scroll-reveal.is-visible {
+            opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1);
+            filter: blur(0);
+        }
+        .history-section .table-responsive.scroll-reveal {
+            transform: translate3d(0, 38px, 0) scale(.99);
+        }
+        .history-section .table-responsive.scroll-reveal.is-visible {
+            transform: translate3d(0, 0, 0) scale(1);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .scroll-reveal,
+            .scroll-reveal.is-visible {
+                opacity: 1;
+                transform: none;
+                filter: none;
+                transition: none;
+                will-change: auto;
+            }
+        }
+
         @media (hover: none) and (pointer: coarse) {
             .stat-card:hover, .vision-card:hover, .plan-card:hover,
             .btn:hover, .dash-action-btn:hover, #chat-button:hover {
@@ -2773,6 +2807,50 @@
             loadTransactionFeed(true);
             setInterval(() => loadTransactionFeed(false), FEED_REFRESH_MS);
         });
+
+        // Reveal transaction history and plan cards smoothly as they enter the viewport.
+        function initScrollReveal() {
+            const targets = [
+                document.querySelector('.history-section .section-title'),
+                document.querySelector('.history-section > p'),
+                document.querySelector('.history-section .table-responsive'),
+                document.querySelector('#plansContainer > .section-title'),
+                ...document.querySelectorAll('#plansContainer .plan-card')
+            ].filter(Boolean);
+
+            targets.forEach((element, index) => {
+                element.classList.add('scroll-reveal');
+                if (element.classList.contains('plan-card')) {
+                    element.style.setProperty('--reveal-delay', (index % 4) * 110 + 'ms');
+                }
+            });
+
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+                !('IntersectionObserver' in window)) {
+                targets.forEach(element => element.classList.add('is-visible'));
+                return;
+            }
+
+            const observer = new IntersectionObserver((entries, currentObserver) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                        currentObserver.unobserve(entry.target);
+                    }
+                });
+            }, {
+                threshold: 0.12,
+                rootMargin: '0px 0px -45px 0px'
+            });
+
+            targets.forEach(element => observer.observe(element));
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initScrollReveal, { once: true });
+        } else {
+            initScrollReveal();
+        }
 
         window.onclick = function(event) {
             if (event.target == modal) {
