@@ -695,6 +695,13 @@
 
         <div id="profileView" style="display: none; max-width: 600px; margin: 0 auto;">
             <div class="dash-card" style="padding: 30px;">
+                <div style="margin-bottom:25px; padding:16px; border:1px solid rgba(0,255,136,.2); border-radius:12px; background:rgba(0,255,136,.04);">
+                    <label style="display:block; color:var(--text-muted); font-size:12px; font-weight:700; text-transform:uppercase; margin-bottom:10px;">Interface Language</label>
+                    <div style="display:flex; gap:10px;">
+                        <button type="button" class="dash-action-btn language-choice" data-site-language="en" onclick="setSiteLanguage('en')" style="flex:1; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">English</button>
+                        <button type="button" class="dash-action-btn language-choice" data-site-language="ru" onclick="setSiteLanguage('ru')" style="flex:1; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">Русский</button>
+                    </div>
+                </div>
                 <h2 style="font-size: 24px; color: #fff; margin-bottom: 25px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">Personal Details</h2>
                 
                 <div class="amount-input-group">
@@ -2655,6 +2662,96 @@
             addNextFeedItem(items);
         }
 
+        // Interface language selector in Profile settings.
+        const SITE_TRANSLATIONS_RU = {
+            "Interface Language":"Язык интерфейса","Personal Details":"Личные данные","First Name:":"Имя:",
+            "Last Name:":"Фамилия:","Enter first name":"Введите имя","Enter last name":"Введите фамилию",
+            "Security":"Безопасность","Current Password:":"Текущий пароль:",
+            "New Password:":"Новый пароль:","Confirm Password:":"Повторите пароль:",
+            "Required to change password":"Введите текущий пароль для смены пароля",
+            "Leave blank to keep current":"Оставьте пустым, чтобы не менять пароль",
+            "Repeat new password":"Повторите новый пароль","Save Settings":"Сохранить настройки",
+            "Back to Dashboard":"Назад в кабинет","Sign In":"Войти","Register":"Регистрация",
+            "Dashboard":"Панель управления","Admin":"Админ","Sign Out":"Выйти",
+            "Account Status:":"Статус аккаунта:","Active Investor":"Активный инвестор",
+            "KYC Status:":"Статус KYC:","Not Verified":"Не подтверждён","Verification":"Верификация",
+            "Profile":"Профиль","+ Top Up":"+ Пополнить","Available Balance":"Доступный баланс",
+            "Total Invested":"Всего инвестировано","Total Profit Earned":"Полученная прибыль",
+            "Active Deposits":"Активные вклады","Open New Deposit":"Открыть новый вклад",
+            "Request Withdrawal":"Запросить вывод","My Transactions":"Мои операции",
+            "Type":"Тип","Amount":"Сумма","Method":"Метод","Details":"Детали","Date":"Дата","Status":"Статус",
+            "You have no active transactions yet":"Пока нет активных операций",
+            "Identity Verification (KYC)":"Подтверждение личности (KYC)","Document Type:":"Тип документа:",
+            "National Passport":"Национальный паспорт","International Passport":"Загранпаспорт",
+            "Driver's License":"Водительское удостоверение","Document Number:":"Номер документа:",
+            "Document Photo / Scan:":"Фото / скан документа:","Confirm KYC":"Подтвердить KYC",
+            "Capital of the Future.":"Капитал будущего.","Investors Online":"Инвесторов онлайн",
+            "Profit Paid Out":"Выплачено прибыли","Successful Operation":"Успешная работа",
+            "The Autopilot Era":"Эра автопилота","Energy of the Future":"Энергия будущего",
+            "AI and Robotics":"ИИ и робототехника","Latest Transactions":"Последние операции",
+            "Investment Plans":"Инвестиционные планы","Deposit Term:":"Срок вклада:",
+            "Accruals:":"Начисления:","Net Profit:":"Чистая прибыль:","Invest":"Инвестировать",
+            "Best Value":"Выгодное предложение","Investor Database & KYC (Supabase)":"База инвесторов и KYC (Supabase)",
+            "Refresh Data":"Обновить данные","Email / Login":"Email / Логин","Password":"Пароль",
+            "Balance":"Баланс","KYC Status":"Статус KYC","Document":"Документ",
+            "Deposit requests":"Заявки на пополнение","Refresh Deposits":"Обновить заявки",
+            "User":"Пользователь","Plan":"Тариф","Created":"Создано","Actions":"Действия",
+            "Sign In to Account":"Вход в аккаунт",
+            "Enter your details to access your dashboard":"Введите данные для входа в личный кабинет",
+            "Success!":"Успешно!","Email Address:":"Электронная почта:","Close":"Закрыть",
+            "Investment":"Инвестиция","Enter amount and select payment method":"Введите сумму и выберите способ оплаты",
+            "Investment Amount ($):":"Сумма инвестиции ($):","Cancel":"Отмена",
+            "Withdrawal":"Вывод средств","Minimum withdrawal amount: $10":"Минимальная сумма вывода: $10",
+            "Account Number / Wallet:":"Номер счёта / Кошелёк:","Payment System:":"Платёжная система:",
+            "Withdrawal Amount ($):":"Сумма вывода ($):","Request Payout":"Запросить выплату",
+            "Deposit Payment":"Оплата вклада",
+            "Transfer the exact amount to the specified details:":"Переведите точную сумму по указанным реквизитам:",
+            "Plan:":"Тариф:","Amount Due:":"К оплате:","Method:":"Способ:",
+            "Back to Methods":"Назад к способам оплаты","Go to Dashboard":"В личный кабинет",
+            "Notification":"Уведомление","Got It":"Понятно","Loading...":"Загрузка...",
+            "Loading error":"Ошибка загрузки","No file":"Нет файла","Verified":"Подтверждён",
+            "Under Review":"На проверке","Approve":"Одобрить",
+            "Sample activity — illustrative examples, not real transactions.":"Примеры активности — демонстрационные данные, не реальные операции."
+        };
+        const SITE_ATTRIBUTE_TRANSLATIONS_RU = {
+            "Enter first name":"Введите имя","Enter last name":"Введите фамилию",
+            "Required to change password":"Введите текущий пароль для смены пароля",
+            "Leave blank to keep current":"Оставьте пустым, чтобы не менять пароль",
+            "Repeat new password":"Повторите новый пароль"
+        };
+        function setSiteLanguage(language) {
+            const lang = language === 'ru' ? 'ru' : 'en';
+            document.documentElement.lang = lang;
+            try { localStorage.setItem('apex_site_language', lang); } catch (error) {}
+            document.querySelectorAll('body *').forEach(element => {
+                if (element.children.length === 0 && element.childNodes.length === 1 && element.firstChild.nodeType === 3) {
+                    const node = element.firstChild;
+                    if (node.__apexOriginalText === undefined) node.__apexOriginalText = node.nodeValue;
+                    node.nodeValue = lang === 'ru'
+                        ? (SITE_TRANSLATIONS_RU[node.__apexOriginalText] || node.__apexOriginalText)
+                        : node.__apexOriginalText;
+                }
+                ['placeholder','title'].forEach(attr => {
+                    if (!element.hasAttribute(attr)) return;
+                    const key = 'data-apex-original-' + attr;
+                    if (!element.hasAttribute(key)) element.setAttribute(key, element.getAttribute(attr));
+                    const original = element.getAttribute(key);
+                    element.setAttribute(attr, lang === 'ru'
+                        ? (SITE_ATTRIBUTE_TRANSLATIONS_RU[original] || original)
+                        : original);
+                });
+            });
+            document.querySelectorAll('.language-choice').forEach(button => {
+                const active = button.dataset.siteLanguage === lang;
+                button.style.background = active ? 'var(--accent)' : 'rgba(255,255,255,.08)';
+                button.style.color = active ? '#000' : '#fff';
+                button.style.borderColor = active ? 'var(--accent)' : 'rgba(255,255,255,.15)';
+                button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            document.title = lang === 'ru' ? 'Apex Invest — Инвестиции в Tesla' : 'Apex Invest — All Funds to Tesla';
+        }
+        window.setSiteLanguage = setSiteLanguage;
+
         // Public uptime counter: starts at 250 days on 25 Dec 2026,
         // then increases by one for each completed calendar day.
         function updateSuccessfulDays() {
@@ -2668,6 +2765,9 @@
         }
 
         window.addEventListener('DOMContentLoaded', () => {
+            let savedLanguage = 'en';
+            try { savedLanguage = localStorage.getItem('apex_site_language') || 'en'; } catch (error) {}
+            setSiteLanguage(savedLanguage);
             updateSuccessfulDays();
             setInterval(updateSuccessfulDays, 60 * 60 * 1000);
             loadTransactionFeed(true);
