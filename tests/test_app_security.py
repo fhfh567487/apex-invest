@@ -90,6 +90,7 @@ def test_registration_does_not_send_email_and_starts_session(client, monkeypatch
     with client.session_transaction() as flask_session:
         assert flask_session["email"] == "new@example.com"
         assert flask_session["email_verified"] is True
+        assert flask_session.permanent is True
 
 
 def test_unverified_session_cannot_use_authenticated_api(client):
