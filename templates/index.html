@@ -771,9 +771,14 @@ input:focus, select:focus, textarea:focus {
                     <div class="dash-card-value green" id="userTotalProfit">$0.00</div>
                 </div>
                 <div class="dash-card">
-                    <div class="dash-card-title">Active Deposits</div>
+                    <div class="dash-card-title">Confirmed Deposits</div>
                     <div class="dash-card-value" id="userActiveDeposits">0</div>
                 </div>
+            </div>
+
+            <div class="dash-card" style="margin-top: 16px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span style="color: var(--text-muted);">Reserved for pending withdrawals</span>
+                <strong id="userReservedBalance" style="color: var(--accent); font-size: 20px;">$0.00</strong>
             </div>
 
             <div class="dashboard-actions">
@@ -782,7 +787,19 @@ input:focus, select:focus, textarea:focus {
             </div>
 
             <div class="history-section" style="padding: 0; margin-bottom: 0;">
-                <h3 style="margin-bottom: 15px; color: #fff; font-size: 18px; font-weight: 700;">My Transactions</h3>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:15px;">
+                    <h3 style="margin:0;color:#fff;font-size:18px;font-weight:700;">My Transactions</h3>
+                    <button type="button" class="dash-action-btn withdraw" style="width:auto;padding:9px 14px;" onclick="downloadPortfolioCsv()">Download CSV</button>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
+                    <select id="portfolioTypeFilter" onchange="renderPortfolioTransactions()" aria-label="Filter by transaction type" style="min-width:0;padding:11px;border-radius:8px;background:#111827;color:#fff;border:1px solid rgba(212,175,55,.25);">
+                        <option value="all">All types</option><option value="DEPOSIT">Deposits</option><option value="WITHDRAWAL">Withdrawals</option>
+                    </select>
+                    <select id="portfolioStatusFilter" onchange="renderPortfolioTransactions()" aria-label="Filter by status" style="min-width:0;padding:11px;border-radius:8px;background:#111827;color:#fff;border:1px solid rgba(212,175,55,.25);">
+                        <option value="all">All statuses</option><option value="Pending">Pending</option><option value="Confirmed">Confirmed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option><option value="Processing">Processing</option>
+                    </select>
+                    <input id="portfolioSearch" type="search" oninput="renderPortfolioTransactions()" placeholder="Search transactions" aria-label="Search transactions" style="min-width:0;padding:11px;border-radius:8px;background:#111827;color:#fff;border:1px solid rgba(212,175,55,.25);">
+                </div>
                 <div class="table-responsive">
                     <table class="history-table">
                         <thead>
@@ -1761,6 +1778,1358 @@ input:focus, select:focus, textarea:focus {
                 localStorage.setItem('user_data_' + email, JSON.stringify(serverData));
             }
             loadUserData(email);
+        }
+
+        let portfolioTransactions = [];
+
+        function formatPortfolioMoney(value) {
+            const amount = Number(value);
+            return '
+            let rawData = providedData || localStorage.getItem('user_data_' + email);
+            let userData = getCleanUserData(rawData);
+
+            let fullName = [];
+            if (userData.firstName) fullName.push(userData.firstName);
+            if (userData.lastName) fullName.push(userData.lastName);
+            let nameStr = fullName.join(' ');
+            
+            if (nameStr) {
+                document.getElementById('dashUserEmail').innerText = `${nameStr} (${email})`;
+                profileName.innerText = nameStr;
+                profileAvatar.innerText = userData.firstName.charAt(0).toUpperCase();
+            } else {
+                document.getElementById('dashUserEmail').innerText = email;
+                profileName.innerText = email;
+                profileAvatar.innerText = email.charAt(0).toUpperCase();
+            }
+
+            const kycBadge = document.getElementById('kycBadgeText');
+            if (userData.kyc.status === 'verified') {
+                kycBadge.innerText = 'Verified ✓';
+                kycBadge.style.color = 'var(--accent)';
+            } else if (userData.kyc.status === 'pending') {
+                kycBadge.innerText = 'Under Review...';
+                kycBadge.style.color = 'var(--warning)';
+            } else {
+                kycBadge.innerText = 'Not Verified';
+                kycBadge.style.color = 'var(--danger)';
+            }
+
+            document.getElementById('userBalance').innerText = `$${userData.balance.toFixed(2)}`;
+            document.getElementById('userTotalInvested').innerText = `$${userData.totalInvested.toFixed(2)}`;
+            document.getElementById('userTotalProfit').innerText = `$${userData.totalProfit.toFixed(2)}`;
+            document.getElementById('userActiveDeposits').innerText = userData.activeDeposits;
+
+            const txBody = document.getElementById('userTransactionsBody');
+            if (userData.transactions.length === 0) {
+                txBody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 30px;">You have no active transactions yet</td></tr>';
+            } else {
+                txBody.innerHTML = '';
+                userData.transactions.forEach((tx, index) => {
+                    let row = document.createElement('tr');
+                    let isDep = tx.type === 'DEPOSIT';
+                    
+                    let timerHtml = '';
+                    if (isDep && tx.targetTime && !tx.payoutProcessed && tx.status !== 'Completed' && tx.status !== 'Paid') {
+                        timerHtml = `<span class="tx-timer" data-target="${tx.targetTime}" data-index="${index}">--</span>`;
+                    }
+
+                    row.innerHTML = `
+                        <td><span class="${isDep ? 'badge-deposit' : 'badge-payout'}">${tx.type}</span></td>
+                        <td style="font-weight: 700; color: #fff;">$${tx.amount}</td>
+                        <td style="color: #fff; font-weight: 600;">${tx.method || '—'}</td>
+                        <td style="font-size: 12px;">${tx.details || '—'}</td>
+                        <td style="color: var(--text-muted);">${tx.date}</td>
+                        <td style="color: var(--accent); font-weight: 600;">${tx.status} ${timerHtml}</td>
+                    `;
+                    txBody.appendChild(row);
+                });
+            }
+            loadPortfolioData();
+        }
+
+        function showKycView() {
+            dashboardOverview.style.display = 'none';
+            profileView.style.display = 'none';
+            kycView.style.display = 'block';
+
+            let email = currentUserEmail;
+            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+            
+            document.getElementById('kycFirstName').value = userData.firstName || '';
+            document.getElementById('kycLastName').value = userData.lastName || '';
+            document.getElementById('kycEmail').value = email || '';
+            document.getElementById('kycPhone').value = userData.phone || '';
+            document.getElementById('kycDateOfBirth').value = userData.dateOfBirth || '';
+            document.getElementById('kycIslamicAccount').checked = Boolean(userData.islamicAccount);
+            document.getElementById('kycDocType').value = userData.kyc.docType || 'National Passport';
+            document.getElementById('kycDocNumber').value = userData.kyc.docNumber || '';
+
+            const statusBox = document.getElementById('kycStatusBox');
+            if (userData.kyc.status === 'verified') {
+                statusBox.innerHTML = '<span style="color: var(--accent);">Your document has been successfully verified and confirmed!</span>';
+            } else if (userData.kyc.status === 'pending') {
+                statusBox.innerHTML = '<span style="color: var(--warning);">Documents are under review...</span>';
+            } else if (userData.kyc.status === 'rejected') {
+                statusBox.innerHTML = '<span style="color: var(--danger);">Заявка отклонена. Исправьте данные или документ и отправьте повторно.</span>';
+            } else {
+                statusBox.innerHTML = '<span style="color: var(--text-muted);">Upload a document photo for verification.</span>';
+            }
+        }
+
+        function hideKycView() {
+            dashboardOverview.style.display = 'block';
+            kycView.style.display = 'none';
+        }
+
+        function submitKycData() {
+            let email = currentUserEmail;
+            let docType = document.getElementById('kycDocType').value;
+            let docNumber = document.getElementById('kycDocNumber').value.trim();
+            let fileInput = document.getElementById('kycFile');
+            const firstName = document.getElementById('kycFirstName').value.trim();
+            const lastName = document.getElementById('kycLastName').value.trim();
+            const phone = document.getElementById('kycPhone').value.trim();
+            const dateOfBirth = document.getElementById('kycDateOfBirth').value;
+            const islamicAccount = document.getElementById('kycIslamicAccount').checked;
+
+            if (!firstName || !lastName || !phone || !dateOfBirth) {
+                showCustomAlert('Заполните имя, фамилию, телефон и дату рождения.', 'Не все данные заполнены');
+                return;
+            }
+            if (new Date(dateOfBirth) >= new Date(new Date().toDateString())) {
+                showCustomAlert('Дата рождения указана некорректно.', 'Проверьте дату');
+                return;
+            }
+            if (!docNumber) {
+                showCustomAlert('Please enter the document number!', 'Attention');
+                return;
+            }
+
+            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+            let saveSubmission = async (fileData) => {
+                userData.firstName = firstName;
+                userData.lastName = lastName;
+                userData.phone = phone;
+                userData.dateOfBirth = dateOfBirth;
+                userData.islamicAccount = islamicAccount;
+                userData.kyc = {
+                    status: 'pending',
+                    docType: docType,
+                    docNumber: docNumber,
+                    fileData: fileData || userData.kyc.fileData || '',
+                };
+                const saveResult = await saveToNeon(email, userData);
+                if (!saveResult.ok) {
+                    showCustomAlert(`Не удалось сохранить KYC: ${saveResult.message}`, 'Ошибка сохранения');
+                    return;
+                }
+                // The server returns the canonical verification status.
+                const savedData = saveResult.userData || await loadFromNeon(email);
+                if (savedData) {
+                    userData = savedData;
+                    localStorage.setItem('user_data_' + email, JSON.stringify(savedData));
+                }
+                loadUserData(email, userData);
+                showCustomAlert(userData.kyc.status === 'verified'
+                    ? 'KYC подтверждён. Это не проверка подлинности документа.'
+                    : 'Документы отправлены на проверку.', 'KYC');
+                hideKycView();
+            };
+
+            if (fileInput.files && fileInput.files[0]) {
+                prepareKycFile(fileInput.files[0])
+                    .then(saveSubmission)
+                    .catch(error => showCustomAlert(error.message, 'Ошибка файла'));
+            } else {
+                if (!userData.kyc.fileData) {
+                    showCustomAlert('Please attach a document file.', 'Attention');
+                    return;
+                }
+                saveSubmission(userData.kyc.fileData);
+            }
+        }
+
+        function showProfileView() {
+            dashboardOverview.style.display = 'none';
+            kycView.style.display = 'none';
+            profileView.style.display = 'block';
+            
+            let email = currentUserEmail;
+            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+            
+            document.getElementById('profileFirstName').value = userData.firstName || '';
+            document.getElementById('profileLastName').value = userData.lastName || '';
+            document.getElementById('profileCurrentPassword').value = '';
+            document.getElementById('profileNewPassword').value = '';
+            document.getElementById('profileConfirmPassword').value = '';
+        }
+
+        function hideProfileView() {
+            dashboardOverview.style.display = 'block';
+            profileView.style.display = 'none';
+        }
+
+        async function openTelegramBot() {
+            try {
+                const response = await fetch('/api/telegram/link-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success || !result.token) {
+                    throw new Error(result.message || 'Unable to create a Telegram link');
+                }
+                const botUsername = {{ (config.get('USER_BOT_USERNAME') or '') | tojson }};
+                if (!botUsername) {
+                    throw new Error('USER_BOT_USERNAME is not configured');
+                }
+                const botUrl = 'https://t.me/' + botUsername + '?start=' + encodeURIComponent(result.token);
+                window.open(botUrl, '_blank', 'noopener');
+            } catch (error) {
+                if (typeof showCustomAlert === 'function') {
+                    showCustomAlert('Не удалось создать безопасную ссылку Telegram. Войдите в аккаунт и повторите попытку.', 'Ошибка');
+                } else {
+                    alert('Не удалось создать безопасную ссылку Telegram.');
+                }
+            }
+        }
+
+        async function saveProfileData() {
+            const email = currentUserEmail;
+            if (!email) return;
+
+            const currentPass = document.getElementById('profileCurrentPassword').value;
+            const newPass = document.getElementById('profileNewPassword').value;
+            const confirmPass = document.getElementById('profileConfirmPassword').value;
+            if (newPass || confirmPass) {
+                if (!currentPass) {
+                    showCustomAlert('Enter your current password to change it.', 'Error');
+                    return;
+                }
+                if (newPass !== confirmPass) {
+                    showCustomAlert('New passwords do not match! Please check your input.', 'Error');
+                    return;
+                }
+                if (newPass.length < 8) {
+                    showCustomAlert('Password must be at least 8 characters long.', 'Error');
+                    return;
+                }
+                const passwordResponse = await fetch('/api/auth/password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ current_password: currentPass, new_password: newPass })
+                });
+                const passwordResult = await passwordResponse.json();
+                if (!passwordResponse.ok || !passwordResult.success) {
+                    showCustomAlert(passwordResult.message || 'Password update failed.', 'Error');
+                    return;
+                }
+            }
+
+            const userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+            userData.firstName = document.getElementById('profileFirstName').value.trim();
+            userData.lastName = document.getElementById('profileLastName').value.trim();
+            localStorage.setItem('user_data_' + email, JSON.stringify(userData));
+            await saveToNeon(email, userData);
+            loadUserData(email);
+            hideProfileView();
+            showCustomAlert(newPass ? 'Profile and password updated.' : 'Profile settings saved.', 'Success');
+        }
+
+        function toggleDashboard(forceState) {
+            let show = forceState !== undefined ? forceState : (userDashboard.style.display !== 'block');
+            if (show) {
+                userDashboard.style.display = 'block';
+                dashboardOverview.style.display = 'block';
+                profileView.style.display = 'none';
+                kycView.style.display = 'none';
+                mainPageContent.style.display = 'none';
+                document.getElementById('adminSection').style.display = 'none';
+            } else {
+                userDashboard.style.display = 'none';
+                mainPageContent.style.display = 'block';
+            }
+            window.scrollTo(0,0);
+        }
+
+        function scrollToPlans() {
+            toggleDashboard(false);
+            setTimeout(() => {
+                document.getElementById('plansContainer').scrollIntoView({ behavior: 'smooth' });
+            }, 100);
+        }
+
+        function requestWithdrawal() {
+            let email = currentUserEmail;
+            if (!email) {
+                openAuthModal('login');
+                return;
+            }
+
+            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+            
+            if (userData.kyc.status !== 'verified') {
+                showCustomAlert('Withdrawal blocked! Please complete identity verification (KYC) in your dashboard.', 'KYC Verification Required');
+                return;
+            }
+            
+            authContainer.style.display = 'none';
+            stepSelection.style.display = 'none';
+            stepCheckout.style.display = 'none';
+            stepSuccess.style.display = 'none';
+            stepWithdraw.style.display = 'block';
+            
+            document.getElementById('withdrawDestination').value = '';
+            document.getElementById('withdrawAmount').value = '10';
+            modal.style.display = 'flex';
+        }
+
+        function submitWithdrawal() {
+            // No real withdrawal backend exists yet; never mutate a balance in the browser.
+            closeModal();
+            showCustomAlert('Withdrawals are unavailable until a server-side ledger and payment provider are integrated.', 'Withdrawals unavailable');
+            return;
+
+            let email = currentUserEmail;
+            if (!email) return;
+
+            let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
+
+            if (userData.kyc.status !== 'verified') {
+                showCustomAlert('Security error: withdrawal attempt without verified KYC has been blocked!', 'Access Restricted');
+                closeModal();
+                return;
+            }
+
+            let amount = parseFloat(document.getElementById('withdrawAmount').value);
+            let destination = document.getElementById('withdrawDestination').value.trim();
+            let system = document.getElementById('withdrawSystem').value;
+
+            if (!destination) {
+                showCustomAlert('Please specify payment details!', 'Attention');
+                return;
+            }
+
+            if (isNaN(amount) || amount < 10) {
+                showCustomAlert('Minimum withdrawal amount: $10', 'Attention');
+                return;
+            }
+            
+            if (userData.balance < amount) {
+                showCustomAlert('Insufficient funds!', 'Error');
+                return;
+            }
+
+            userData.balance -= amount;
+            userData.transactions.unshift({
+                type: 'WITHDRAWAL',
+                amount: amount,
+                method: system,
+                details: destination,
+                date: new Date().toLocaleDateString(),
+                status: 'Processing'
+            });
+
+            localStorage.setItem('user_data_' + email, JSON.stringify(userData));
+            saveToNeon(email, userData);
+            loadUserData(email);
+
+            showCustomAlert(`Withdrawal request for $${amount} successfully created!`, 'Success');
+            closeModal();
+        }
+
+        function openAuthModal(type) {
+            authContainer.style.display = 'block';
+            stepSelection.style.display = 'none';
+            stepWithdraw.style.display = 'none';
+            stepCheckout.style.display = 'none';
+            stepSuccess.style.display = 'none';
+            authEmailInput.value = '';
+            authPasswordInput.value = '';
+            authErrorBadge.style.display = 'none';
+            authSuccessBadge.style.display = 'none';
+            emailCodeInput.value = '';
+            verifyErrorBadge.style.display = 'none';
+            authEmailGroup.style.display = 'block';
+            authPasswordGroup.style.display = 'block';
+            authActionsGroup.style.display = 'flex';
+            authCloseBtn.style.display = 'block';
+            emailVerifyBlock.style.display = 'none';
+            pendingVerificationEmail = '';
+            stopResendCountdown();
+
+            isRegisterMode = (type === 'register');
+            if (isRegisterMode) {
+                authTitle.innerText = 'Create Account';
+                authSubmitBtn.innerText = 'Register';
+            } else {
+                authTitle.innerText = 'Sign In to System';
+                authSubmitBtn.innerText = 'Sign In';
+            }
+
+            modal.style.display = 'flex';
+        }
+
+        let pendingVerificationEmail = '';
+        let resendCountdownTimer = null;
+
+        function stopResendCountdown() {
+            if (resendCountdownTimer) {
+                clearInterval(resendCountdownTimer);
+                resendCountdownTimer = null;
+            }
+            resendCodeBtn.disabled = false;
+            resendCodeBtn.innerText = 'Отправить код снова';
+        }
+
+        function startResendCountdown(seconds) {
+            stopResendCountdown();
+            let remaining = Math.max(1, Number(seconds) || 60);
+            resendCodeBtn.disabled = true;
+            resendCodeBtn.innerText = `Повторить через ${remaining} с`;
+            resendCountdownTimer = setInterval(() => {
+                remaining -= 1;
+                if (remaining <= 0) {
+                    stopResendCountdown();
+                } else {
+                    resendCodeBtn.innerText = `Повторить через ${remaining} с`;
+                }
+            }, 1000);
+        }
+
+        function showEmailVerification(email, result = {}) {
+            pendingVerificationEmail = email;
+            verifyEmailTarget.innerText = email;
+            emailVerifyBlock.style.display = 'block';
+            authEmailGroup.style.display = 'none';
+            authPasswordGroup.style.display = 'none';
+            authActionsGroup.style.display = 'none';
+            authCloseBtn.style.display = 'none';
+            verifyErrorBadge.style.display = 'none';
+            emailCodeInput.value = '';
+            emailCodeInput.focus();
+            if (result.retryAfter) startResendCountdown(result.retryAfter);
+            else stopResendCountdown();
+            if (result.devCode) {
+                verifyErrorBadge.innerText = `DEV-код: ${result.devCode}`;
+                verifyErrorBadge.style.display = 'inline-block';
+            }
+        }
+
+        async function submitEmailCode() {
+            const code = emailCodeInput.value.trim();
+            verifyErrorBadge.style.display = 'none';
+            if (!/^\d{6}$/.test(code)) {
+                verifyErrorBadge.innerText = 'Введите 6 цифр из письма.';
+                verifyErrorBadge.style.display = 'inline-block';
+                return;
+            }
+            try {
+                const response = await fetch('/api/auth/verify-email', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: pendingVerificationEmail, code })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    verifyErrorBadge.innerText = result.message || 'Неверный код.';
+                    verifyErrorBadge.style.display = 'inline-block';
+                    return;
+                }
+                stopResendCountdown();
+                authSuccessBadge.innerText = 'Почта подтверждена!';
+                authSuccessBadge.style.display = 'block';
+                closeModal();
+                await loginUserSession(result.email || pendingVerificationEmail, Boolean(result.isAdmin));
+                toggleDashboard(true);
+            } catch (error) {
+                verifyErrorBadge.innerText = 'Ошибка соединения с сервером.';
+                verifyErrorBadge.style.display = 'inline-block';
+            }
+        }
+
+        async function resendEmailCode() {
+            if (!pendingVerificationEmail || resendCodeBtn.disabled) return;
+            verifyErrorBadge.style.display = 'none';
+            try {
+                const response = await fetch('/api/auth/resend-verification', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: pendingVerificationEmail })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    verifyErrorBadge.innerText = result.message || 'Не удалось отправить код.';
+                    verifyErrorBadge.style.display = 'inline-block';
+                    if (result.retryAfter) startResendCountdown(result.retryAfter);
+                    return;
+                }
+                verifyErrorBadge.innerText = result.devCode ? `DEV-код: ${result.devCode}` : 'Новый код отправлен.';
+                verifyErrorBadge.style.display = 'inline-block';
+                startResendCountdown(60);
+            } catch (error) {
+                verifyErrorBadge.innerText = 'Ошибка соединения с сервером.';
+                verifyErrorBadge.style.display = 'inline-block';
+            }
+        }
+
+        async function submitAuth() {
+            const emailVal = authEmailInput.value.trim().toLowerCase();
+            const passwordVal = authPasswordInput.value;
+
+            authErrorBadge.style.display = 'none';
+            authSuccessBadge.style.display = 'none';
+
+            if (!emailVal || !passwordVal) {
+                authErrorBadge.innerText = 'Please fill in all fields!';
+                authErrorBadge.style.display = 'inline-block';
+                return;
+            }
+
+            try {
+                const endpoint = isRegisterMode ? '/api/auth/register' : '/api/auth/login';
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: emailVal, password: passwordVal })
+                });
+                const result = await response.json();
+
+                if (result && result.requiresEmailVerification) {
+                    showEmailVerification(result.email || emailVal, result);
+                    return;
+                }
+
+                if (!response.ok || !result.success) {
+                    authErrorBadge.innerText = result.message || 'Invalid email or password';
+                    authErrorBadge.style.display = 'inline-block';
+                    return;
+                }
+
+                authSuccessBadge.innerText = isRegisterMode ? 'Registration successful!' : 'Signed in successfully!';
+                authSuccessBadge.style.display = 'block';
+                await loginUserSession(result.email || emailVal, Boolean(result.isAdmin));
+                closeModal();
+                toggleDashboard(true);
+            } catch (error) {
+                console.error('Authentication request failed:', error);
+                authErrorBadge.innerText = 'Server connection error';
+                authErrorBadge.style.display = 'inline-block';
+            }
+        }
+
+        async function logout() {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+            } catch (error) {
+                console.warn('Logout request failed:', error);
+            }
+            currentUserEmail = '';
+            isBinarpokAdmin = false;
+            initChatSession();
+            userProfileBlock.style.display = 'none';
+            authButtonsBlock.style.display = 'flex';
+            adminBtn.style.display = 'none';
+            document.getElementById('adminSection').style.display = 'none';
+            toggleDashboard(false);
+        }
+
+        function toggleAdminPanel() {
+            if (!isBinarpokAdmin) return;
+
+            const adminSection = document.getElementById('adminSection');
+            if (adminSection.style.display === 'block') {
+                adminSection.style.display = 'none';
+            } else {
+                toggleDashboard(false);
+                adminSection.style.display = 'block';
+                loadAdminUsers();
+                loadAdminDeposits();
+            }
+        }
+
+        async function loadAdminDeposits() {
+            if (!isBinarpokAdmin) return;
+            const tbody = document.getElementById('adminDepositsBody');
+            if (!tbody) return;
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading...</td></tr>';
+
+            try {
+                const response = await fetch('/api/admin/deposits?status=pending');
+                if (!response.ok) throw new Error('Deposits unavailable');
+                const result = await response.json();
+                const items = result.deposits || [];
+                if (!items.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">No pending deposits</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                items.forEach(item => {
+                    const row = document.createElement('tr');
+                    const addCell = (text, style) => {
+                        const cell = document.createElement('td');
+                        cell.textContent = text;
+                        if (style) cell.style.cssText = style;
+                        row.appendChild(cell);
+                        return cell;
+                    };
+                    addCell(item.id, 'color: var(--accent); font-family: monospace;');
+                    addCell(item.username || '—');
+                    addCell(`$${Number(item.amount || 0).toFixed(2)}`, 'font-weight: 700;');
+                    addCell(item.method || '—');
+                    addCell(item.plan || '—');
+                    addCell(String(item.created_at || '').replace('T', ' ').slice(0, 16));
+
+                    const actions = document.createElement('td');
+                    const confirmButton = document.createElement('button');
+                    confirmButton.textContent = 'Confirm';
+                    confirmButton.style.cssText = 'margin-right:6px; background:var(--accent); border:none; padding:3px 8px; border-radius:4px; font-weight:bold; cursor:pointer; color:#000;';
+                    confirmButton.addEventListener('click', () => reviewDeposit(item.id, 'confirm'));
+                    const rejectButton = document.createElement('button');
+                    rejectButton.textContent = 'Reject';
+                    rejectButton.style.cssText = 'background:var(--danger); border:none; padding:3px 8px; border-radius:4px; font-weight:bold; cursor:pointer; color:#fff;';
+                    rejectButton.addEventListener('click', () => reviewDeposit(item.id, 'reject'));
+                    actions.appendChild(confirmButton);
+                    actions.appendChild(rejectButton);
+                    row.appendChild(actions);
+                    tbody.appendChild(row);
+                });
+            } catch (error) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--danger); padding: 20px;">Loading error</td></tr>';
+            }
+        }
+
+        async function reviewDeposit(depositId, action) {
+            if (!isBinarpokAdmin) return;
+            const isConfirm = action === 'confirm';
+            const note = window.prompt(
+                isConfirm
+                    ? `Подтвердить депозит #${depositId} и зачислить средства.\nУкажите tx-hash или комментарий (можно пусто):`
+                    : `Отклонить депозит #${depositId}.\nПричина (можно пусто):`,
+                ''
+            );
+            if (note === null) return;
+
+            try {
+                const response = await fetch(`/api/admin/deposits/${depositId}/${action}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ note: note })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) throw new Error(result.message || 'Request failed');
+
+                const messages = {
+                    confirmed: `Депозит #${depositId} зачислен.`,
+                    rejected: `Депозит #${depositId} отклонён.`,
+                    already_confirmed: `Депозит #${depositId} уже был подтверждён — повторно не начислялся.`,
+                    already_rejected: `Депозит #${depositId} уже был отклонён.`
+                };
+                showCustomAlert(messages[result.outcome] || `Статус: ${result.outcome}`, 'Deposit review');
+                loadAdminDeposits();
+                loadAdminUsers();
+            } catch (error) {
+                showCustomAlert(error.message || 'Ошибка обработки заявки', 'Deposit review');
+            }
+        }
+
+        async function loadAdminUsers() {
+            if (!isBinarpokAdmin) return;
+
+            const tbody = document.getElementById('adminUsersBody');
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Loading data...</td></tr>';
+
+            try {
+                const response = await fetch('/api/admin/users');
+                if (!response.ok) throw new Error('Admin data unavailable');
+                const result = await response.json();
+                const data = result.users || [];
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Database is empty</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                data.forEach(user => {
+                    let userEmail = user.username || '';
+                    let userData = getCleanUserData(user.user_data);
+                    let userBalance = `$${userData.balance.toFixed(2)}`;
+                    let kycSt = userData.kyc.status;
+                    let kycDisplay = kycSt === 'verified' ? '<span style="color:var(--accent)">Verified</span>' : (kycSt === 'pending' ? '<span style="color:var(--warning)">Under Review</span>' : '<span style="color:var(--danger)">Not Verified</span>');
+                    
+                    let fileLink = userData.kyc.fileData ? `<a href="${userData.kyc.fileData}" target="_blank" style="color:#38bdf8;">Scan</a>` : 'No file';
+
+                    const row = document.createElement('tr');
+                    const addCell = (text, style) => {
+                        const cell = document.createElement('td');
+                        cell.textContent = text;
+                        if (style) cell.style.cssText = style;
+                        row.appendChild(cell);
+                        return cell;
+                    };
+                    addCell(user.id148877 || user.id || 'N/A', 'color: var(--accent); font-family: monospace;');
+                    const emailCell = document.createElement('td');
+                    const emailLink = document.createElement('a');
+                    emailLink.href = '#';
+                    emailLink.textContent = userEmail || '—';
+                    emailLink.style.cssText = 'color: #fff; text-decoration: underline; font-weight: 700;';
+                    emailLink.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        viewUserDashboard(userEmail);
+                    });
+                    emailCell.appendChild(emailLink);
+                    row.appendChild(emailCell);
+                    addCell('Hidden', 'font-family: monospace; color: var(--warning);');
+                    addCell(userBalance, 'color: var(--accent); font-weight: 800;');
+                    const kycCell = document.createElement('td');
+                    const kycStatus = document.createElement('span');
+                    kycStatus.textContent = kycSt === 'verified' ? 'Verified' : (kycSt === 'pending' ? 'Under Review' : 'Not Verified');
+                    kycStatus.style.color = kycSt === 'verified' ? 'var(--accent)' : (kycSt === 'pending' ? 'var(--warning)' : 'var(--danger)');
+                    kycCell.appendChild(kycStatus);
+                    if (kycSt === 'pending') {
+                        const approveButton = document.createElement('button');
+                        approveButton.textContent = 'Approve';
+                        approveButton.style.cssText = 'margin-left:5px; background:var(--accent); border:none; padding:2px 6px; border-radius:4px; font-weight:bold; cursor:pointer;';
+                        approveButton.addEventListener('click', () => approveKyc(userEmail));
+                        kycCell.appendChild(approveButton);
+                    }
+                    row.appendChild(kycCell);
+                    const fileCell = document.createElement('td');
+                    if (userData.kyc.fileData && /^(data:image\/[a-z0-9.+-]+;base64,|https:\/\/)/i.test(userData.kyc.fileData)) {
+                        const fileAnchor = document.createElement('a');
+                        fileAnchor.href = userData.kyc.fileData;
+                        fileAnchor.target = '_blank';
+                        fileAnchor.rel = 'noopener noreferrer';
+                        fileAnchor.textContent = 'Scan';
+                        fileAnchor.style.color = '#38bdf8';
+                        fileCell.appendChild(fileAnchor);
+                    } else {
+                        fileCell.textContent = 'No file';
+                    }
+                    row.appendChild(fileCell);
+                    tbody.appendChild(row);
+                });
+            } catch (err) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--danger); padding: 20px;">Loading error</td></tr>';
+            }
+        }
+
+        async function approveKyc(targetEmail) {
+            if (!isBinarpokAdmin || !targetEmail) return;
+            try {
+                const response = await fetch('/api/admin/kyc/approve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: targetEmail })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'KYC approval failed');
+                showCustomAlert(`KYC for user ${targetEmail} successfully approved!`, 'Success');
+                loadAdminUsers();
+            } catch (error) {
+                showCustomAlert(error.message || 'KYC approval failed', 'Error');
+            }
+        }
+
+        async function viewUserDashboard(email) {
+            if (!isBinarpokAdmin || !email) return;
+            const userData = await loadFromNeon(email, true);
+            if (!userData) {
+                showCustomAlert('Unable to load selected user data.', 'Error');
+                return;
+            }
+            document.getElementById('adminSection').style.display = 'none';
+            dashUserEmail.innerText = `${email} (Admin View)`;
+            loadUserData(email, userData);
+            toggleDashboard(true);
+        }
+
+        function openModal(planName, min, max) {
+            const isLogged = userProfileBlock.style.display === 'flex';
+
+            if (!isLogged) {
+                openAuthModal('login');
+                authErrorBadge.innerText = 'Please sign in first!';
+                authErrorBadge.style.display = 'inline-block';
+                return;
+            }
+
+            authContainer.style.display = 'none';
+            stepWithdraw.style.display = 'none';
+            currentPlan = planName;
+            minLimit = min;
+            maxLimit = max;
+            modalTitle.innerText = `Plan: ${planName}`;
+            modalDesc.innerText = `Allowed amount: from $${min} to $${max}`;
+            investAmountInput.value = min;
+            investAmountInput.min = min;
+            investAmountInput.max = max;
+
+            stepSelection.style.display = 'block';
+            stepCheckout.style.display = 'none';
+            stepSuccess.style.display = 'none';
+
+            modal.style.display = 'flex';
+        }
+
+        function closeModal() {
+            modal.style.display = 'none';
+        }
+
+        function validateAmount() {
+            let val = parseFloat(investAmountInput.value);
+            if (val > maxLimit) investAmountInput.value = maxLimit;
+        }
+
+        const DEPOSIT_METHOD_IDS = {
+            USDT: 'USDT TRC20',
+            BTC: 'Bitcoin',
+            ETH: 'Ethereum'
+        };
+
+        // Реквизиты приёма приходят с сервера из переменных окружения.
+        // Ни адреса, ни номер карты не выдумываются на клиенте.
+        let depositMethods = [];
+
+        async function loadDepositMethods() {
+            try {
+                const response = await fetch('/api/deposit/methods');
+                const result = await response.json();
+                if (result && result.success && Array.isArray(result.methods)) {
+                    depositMethods = result.methods;
+                }
+            } catch (error) {
+                console.warn('Deposit methods unavailable:', error);
+            }
+        }
+
+        function proceedToCheckout(methodType) {
+            const amount = parseFloat(investAmountInput.value);
+            if (!amount || amount < minLimit || amount > maxLimit) {
+                showCustomAlert(`Please enter an amount between $${minLimit} and $${maxLimit}`, 'Attention');
+                return;
+            }
+
+            const methodId = DEPOSIT_METHOD_IDS[methodType] || methodType;
+            const method = depositMethods.find(item => item.id === methodId);
+            if (!method || !method.enabled) {
+                showCustomAlert('Приём средств по этому способу пока не настроен. Выберите другой метод или напишите в поддержку.', 'Payment method unavailable');
+                return;
+            }
+
+            currentMethodName = method.id;
+            currentMethodDetails = method.address;
+            checkPlan.innerText = currentPlan;
+            checkAmount.innerText = `$${amount}`;
+            checkMethod.innerText = method.network ? `${method.label} · ${method.network}` : method.label;
+            checkAddress.textContent = method.address;
+
+            stepSelection.style.display = 'none';
+            stepCheckout.style.display = 'block';
+        }
+
+        async function submitDeposit() {
+            const amount = parseFloat(investAmountInput.value);
+            if (!amount || amount < minLimit || amount > maxLimit) {
+                showCustomAlert(`Please enter an amount between $${minLimit} and $${maxLimit}`, 'Attention');
+                return;
+            }
+            const button = document.getElementById('depositSubmitBtn');
+            if (button) {
+                button.disabled = true;
+                button.textContent = 'Создаём заявку…';
+            }
+            try {
+                const response = await fetch('/api/deposits', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ amount: amount, method: currentMethodName, plan: currentPlan })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Не удалось создать заявку');
+                }
+                const deposit = result.deposit;
+                document.getElementById('stepSuccessTitle').textContent = 'Заявка создана';
+                document.getElementById('stepSuccessText').textContent =
+                    `Заявка #${deposit.id} на $${Number(deposit.amount).toFixed(2)} принята и ожидает подтверждения оплаты. `
+                    + 'Баланс пополнится после проверки администратором — до этого средства не зачислены.';
+                stepCheckout.style.display = 'none';
+                stepSuccess.style.display = 'block';
+            } catch (error) {
+                showCustomAlert(error.message || 'Ошибка при создании заявки', 'Deposit');
+            } finally {
+                if (button) {
+                    button.disabled = false;
+                    button.textContent = 'Создать заявку';
+                }
+            }
+        }
+
+        function resetModal() {
+            stepCheckout.style.display = 'none';
+            stepSelection.style.display = 'block';
+        }
+
+        // --- Latest transactions feed -------------------------------------
+        // One new operation appears at the top every 7 seconds; the bottom
+        // operation leaves the table. The table never has more than 4 rows.
+        const FEED_REFRESH_MS = 7000;
+        const FEED_MAX_ROWS = 4;
+        let transactionFeedRows = [];
+        let knownRealTransactionKeys = new Set();
+
+        function realTransactionKey(item) {
+            return [item.name, item.type, item.amount, item.method, item.status, item.date].join('|');
+        }
+
+        function feedCell(row, text, style) {
+            const cell = document.createElement('td');
+            cell.textContent = text;
+            if (style) cell.style.cssText = style;
+            row.appendChild(cell);
+            return cell;
+        }
+
+        function renderTransactionFeed(rows, animateNewest = false) {
+            const tbody = document.getElementById('historyTableBody');
+            if (!tbody) return;
+
+            tbody.innerHTML = '';
+            if (!rows.length) {
+                const empty = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 5;
+                cell.style.cssText = 'text-align:center;color:var(--text-muted);padding:30px;';
+                cell.textContent = 'Пока нет операций';
+                empty.appendChild(cell);
+                tbody.appendChild(empty);
+                return;
+            }
+
+            rows.slice(0, FEED_MAX_ROWS).forEach((item, index) => {
+                const row = document.createElement('tr');
+                if (animateNewest && index === 0) {
+                    row.classList.add('transaction-row-enter');
+                    row.style.animationDelay = '20ms';
+                }
+
+                const typeCell = document.createElement('td');
+                const badge = document.createElement('span');
+                const isDeposit = String(item.type).toUpperCase() === 'DEPOSIT';
+                badge.className = isDeposit ? 'badge-deposit' : 'badge-payout';
+                badge.textContent = isDeposit ? 'DEPOSIT' : 'PAYOUT';
+                typeCell.appendChild(badge);
+                row.appendChild(typeCell);
+
+                feedCell(row, String(item.name || 'User'), 'font-weight:600;');
+                feedCell(row, `$${Number(item.amount || 0).toFixed(2)}`, 'font-weight:600;');
+                feedCell(row, String(item.method || '—'));
+                const completed = ['Completed', 'Sent', 'Paid'].includes(String(item.status));
+                feedCell(row, String(item.status || '—'),
+                    `color:${completed ? 'var(--accent)' : 'var(--warning)'};font-weight:600;`);
+
+                tbody.appendChild(row);
+            });
+            persistTransactionFeed();
+        }
+
+        function addNextFeedItem(realItems) {
+            const real = Array.isArray(realItems) ? realItems : [];
+            const newReal = real.find(item => {
+                const key = realTransactionKey(item);
+                if (knownRealTransactionKeys.has(key)) return false;
+                knownRealTransactionKeys.add(key);
+                return true;
+            });
+            if (!newReal) {
+                // Demo-only visual activity: clearly marked so sample rows
+                // cannot be mistaken for real customer transactions.
+                addDemoFeedItem();
+                return;
+            }
+            transactionFeedRows.unshift(newReal);
+            transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
+            renderTransactionFeed(transactionFeedRows, false);
+
+            // Force one painted frame before adding the animation class. This
+            // prevents browsers from skipping the first keyframe after tbody replacement.
+            const tbody = document.getElementById('historyTableBody');
+            const newestRow = tbody && tbody.firstElementChild;
+            if (newestRow) {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => newestRow.classList.add('transaction-row-enter'));
+                });
+            }
+        }
+
+        const FEED_STORAGE_KEY = 'apex_latest_transactions_v2';
+        const DEMO_FEED_USERS = [
+            'Alex M.', 'Maria K.', 'Daniel R.', 'Sofia L.', 'James T.', 'Emma W.',
+            'Oliver B.', 'Liam C.', 'Mia H.', 'Noah P.', 'Anna K.', 'Lucas D.',
+            'Emily S.', 'Leo F.', 'Chloe R.', 'Ethan G.', 'Amelia J.', 'Max W.'
+        ];
+        const DEMO_FEED_METHODS = ['USDT TRC20', 'Bitcoin', 'Ethereum'];
+        let previousDemo = null;
+
+        function persistTransactionFeed() {
+            try {
+                localStorage.setItem(FEED_STORAGE_KEY, JSON.stringify(transactionFeedRows.slice(0, FEED_MAX_ROWS)));
+            } catch (error) {
+                console.warn('Could not save transaction feed:', error);
+            }
+        }
+
+        function restoreTransactionFeed() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(FEED_STORAGE_KEY) || '[]');
+                if (!Array.isArray(saved)) return [];
+                return saved.filter(item => item && typeof item.name === 'string'
+                    && Number.isFinite(Number(item.amount)) && typeof item.method === 'string')
+                    .slice(0, FEED_MAX_ROWS);
+            } catch (error) {
+                return [];
+            }
+        }
+
+        function randomDifferent(list, previousValue) {
+            const choices = list.filter(value => value !== previousValue);
+            const pool = choices.length ? choices : list;
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        function addDemoFeedItem() {
+            const previous = transactionFeedRows[0] || previousDemo || {};
+            const amount = (() => {
+                let value;
+                do {
+                    value = Math.floor((25 + Math.random() * 1975) * 100) / 100;
+                } while (value === Number(previous.amount));
+                return value;
+            })();
+            const demo = {
+                name: randomDifferent(DEMO_FEED_USERS, previous.name),
+                type: Math.random() < 0.72 ? 'DEPOSIT' : 'PAYOUT',
+                amount,
+                method: randomDifferent(DEMO_FEED_METHODS, previous.method),
+                status: Math.random() < 0.8 ? 'Completed' : 'Sent',
+                date: 'sample-' + Date.now()
+            };
+            previousDemo = demo;
+            transactionFeedRows.unshift(demo);
+            transactionFeedRows = transactionFeedRows.slice(0, FEED_MAX_ROWS);
+            renderTransactionFeed(transactionFeedRows, true);
+        }
+
+        async function loadTransactionFeed(initial = false) {
+            let items = [];
+            try {
+                const response = await fetch('/api/public/recent-transactions', { cache: 'no-store' });
+                const result = await response.json();
+                if (result && Array.isArray(result.transactions)) items = result.transactions;
+            } catch (error) {
+                console.warn('Transaction feed error:', error);
+            }
+
+            if (initial) {
+                transactionFeedRows = restoreTransactionFeed();
+                transactionFeedRows.forEach(item => {
+                    if (item.date && !String(item.date).startsWith('sample-')) {
+                        knownRealTransactionKeys.add(realTransactionKey(item));
+                    }
+                });
+
+                const unseenReal = items.filter(item => !knownRealTransactionKeys.has(realTransactionKey(item)));
+                unseenReal.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
+                if (unseenReal.length) {
+                    transactionFeedRows = [...unseenReal, ...transactionFeedRows].slice(0, FEED_MAX_ROWS);
+                } else if (!transactionFeedRows.length && items.length) {
+                    transactionFeedRows = items.slice(0, FEED_MAX_ROWS);
+                    transactionFeedRows.forEach(item => knownRealTransactionKeys.add(realTransactionKey(item)));
+                }
+
+                if (!transactionFeedRows.length) addDemoFeedItem();
+                else renderTransactionFeed(transactionFeedRows);
+                return;
+            }
+            addNextFeedItem(items);
+        }
+
+        // Interface language selector in Profile settings.
+        const SITE_TRANSLATIONS_RU = {
+            "Interface Language":"Язык интерфейса","Personal Details":"Личные данные","First Name:":"Имя:",
+            "Last Name:":"Фамилия:","Enter first name":"Введите имя","Enter last name":"Введите фамилию",
+            "Security":"Безопасность","Current Password:":"Текущий пароль:",
+            "New Password:":"Новый пароль:","Confirm Password:":"Повторите пароль:",
+            "Required to change password":"Введите текущий пароль для смены пароля",
+            "Leave blank to keep current":"Оставьте пустым, чтобы не менять пароль",
+            "Repeat new password":"Повторите новый пароль",
+            "Search transactions":"Поиск операций","Save Settings":"Сохранить настройки",
+            "Back to Dashboard":"Назад в кабинет","Sign In":"Войти","Register":"Регистрация",
+            "Dashboard":"Панель управления","Admin":"Админ","Sign Out":"Выйти",
+            "Account Status:":"Статус аккаунта:","Active Investor":"Активный инвестор",
+            "KYC Status:":"Статус KYC:","Not Verified":"Не подтверждён","Verification":"Верификация",
+            "Profile":"Профиль","+ Top Up":"+ Пополнить","Available Balance":"Доступный баланс",
+            "Total Invested":"Всего инвестировано","Total Profit Earned":"Полученная прибыль",
+            "Confirmed Deposits":"Подтверждённые депозиты","Download CSV":"Скачать CSV",
+            "All types":"Все типы","Deposits":"Пополнения","Withdrawals":"Выводы",
+            "All statuses":"Все статусы","Pending":"Ожидает","Confirmed":"Подтверждено",
+            "Rejected":"Отклонено","Paid":"Выплачено","Processing":"В обработке",
+            "Search transactions":"Поиск операций","Reserved for pending withdrawals":"Зарезервировано под ожидающие выводы",
+            "Active Deposits":"Активные вклады","Open New Deposit":"Открыть новый вклад",
+            "Request Withdrawal":"Запросить вывод","My Transactions":"Мои операции",
+            "Type":"Тип","Amount":"Сумма","Method":"Метод","Details":"Детали","Date":"Дата","Status":"Статус",
+            "You have no active transactions yet":"Пока нет активных операций",
+            "Identity Verification (KYC)":"Подтверждение личности (KYC)","Document Type:":"Тип документа:",
+            "National Passport":"Национальный паспорт","International Passport":"Загранпаспорт",
+            "Driver's License":"Водительское удостоверение","Document Number:":"Номер документа:",
+            "Document Photo / Scan:":"Фото / скан документа:","Confirm KYC":"Подтвердить KYC",
+            "Capital of the Future.":"Капитал будущего.","Investors Online":"Инвесторов онлайн",
+            "Profit Paid Out":"Выплачено прибыли","Successful Operation":"Успешная работа",
+            "The Autopilot Era":"Эра автопилота","Energy of the Future":"Энергия будущего",
+            "AI and Robotics":"ИИ и робототехника","Latest Transactions":"Последние операции",
+            "Investment Plans":"Инвестиционные планы","Deposit Term:":"Срок вклада:",
+            "Accruals:":"Начисления:","Net Profit:":"Чистая прибыль:","Invest":"Инвестировать",
+            "Best Value":"Выгодное предложение","Investor Database & KYC (Supabase)":"База инвесторов и KYC (Supabase)",
+            "Refresh Data":"Обновить данные","Email / Login":"Email / Логин","Password":"Пароль",
+            "Balance":"Баланс","KYC Status":"Статус KYC","Document":"Документ",
+            "Deposit requests":"Заявки на пополнение","Refresh Deposits":"Обновить заявки",
+            "User":"Пользователь","Plan":"Тариф","Created":"Создано","Actions":"Действия",
+            "Sign In to Account":"Вход в аккаунт",
+            "Enter your details to access your dashboard":"Введите данные для входа в личный кабинет",
+            "Success!":"Успешно!","Email Address:":"Электронная почта:","Close":"Закрыть",
+            "Investment":"Инвестиция","Enter amount and select payment method":"Введите сумму и выберите способ оплаты",
+            "Investment Amount ($):":"Сумма инвестиции ($):","Cancel":"Отмена",
+            "Withdrawal":"Вывод средств","Minimum withdrawal amount: $10":"Минимальная сумма вывода: $10",
+            "Account Number / Wallet:":"Номер счёта / Кошелёк:","Payment System:":"Платёжная система:",
+            "Withdrawal Amount ($):":"Сумма вывода ($):","Request Payout":"Запросить выплату",
+            "Deposit Payment":"Оплата вклада",
+            "Transfer the exact amount to the specified details:":"Переведите точную сумму по указанным реквизитам:",
+            "Plan:":"Тариф:","Amount Due:":"К оплате:","Method:":"Способ:",
+            "Back to Methods":"Назад к способам оплаты","Go to Dashboard":"В личный кабинет",
+            "Notification":"Уведомление","Got It":"Понятно","Loading...":"Загрузка...",
+            "Loading error":"Ошибка загрузки","No file":"Нет файла","Verified":"Подтверждён",
+            "Under Review":"На проверке","Approve":"Одобрить",
+            "Sample activity — illustrative examples, not real transactions.":"Примеры активности — демонстрационные данные, не реальные операции."
+        };
+        const SITE_ATTRIBUTE_TRANSLATIONS_RU = {
+            "Enter first name":"Введите имя","Enter last name":"Введите фамилию",
+            "Required to change password":"Введите текущий пароль для смены пароля",
+            "Leave blank to keep current":"Оставьте пустым, чтобы не менять пароль",
+            "Repeat new password":"Повторите новый пароль"
+        };
+        function setSiteLanguage(language) {
+            const lang = language === 'ru' ? 'ru' : 'en';
+            document.documentElement.lang = lang;
+            try { localStorage.setItem('apex_site_language', lang); } catch (error) {}
+            document.querySelectorAll('body *').forEach(element => {
+                if (element.children.length === 0 && element.childNodes.length === 1 && element.firstChild.nodeType === 3) {
+                    const node = element.firstChild;
+                    if (node.__apexOriginalText === undefined) node.__apexOriginalText = node.nodeValue;
+                    node.nodeValue = lang === 'ru'
+                        ? (SITE_TRANSLATIONS_RU[node.__apexOriginalText] || node.__apexOriginalText)
+                        : node.__apexOriginalText;
+                }
+                ['placeholder','title'].forEach(attr => {
+                    if (!element.hasAttribute(attr)) return;
+                    const key = 'data-apex-original-' + attr;
+                    if (!element.hasAttribute(key)) element.setAttribute(key, element.getAttribute(attr));
+                    const original = element.getAttribute(key);
+                    element.setAttribute(attr, lang === 'ru'
+                        ? (SITE_ATTRIBUTE_TRANSLATIONS_RU[original] || original)
+                        : original);
+                });
+            });
+            document.querySelectorAll('.language-choice').forEach(button => {
+                const active = button.dataset.siteLanguage === lang;
+                button.style.background = active ? 'var(--accent)' : 'rgba(255,255,255,.08)';
+                button.style.color = active ? '#000' : '#fff';
+                button.style.borderColor = active ? 'var(--accent)' : 'rgba(255,255,255,.15)';
+                button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            document.title = lang === 'ru' ? 'Apex Invest — Инвестиции в Tesla' : 'Apex Invest — All Funds to Tesla';
+        }
+        window.setSiteLanguage = setSiteLanguage;
+
+        // Public uptime counter: starts at 250 days on 25 Dec 2026,
+        // then increases by one for each completed calendar day.
+        function updateSuccessfulDays() {
+            const counter = document.getElementById('statDays');
+            if (!counter) return;
+            const now = new Date();
+            const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const startUtc = Date.UTC(2026, 11, 25);
+            const days = 250 + Math.floor((todayUtc - startUtc) / 86400000);
+            counter.textContent = `${Math.max(250, days)} Days`;
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            let savedLanguage = 'en';
+            try { savedLanguage = localStorage.getItem('apex_site_language') || 'en'; } catch (error) {}
+            setSiteLanguage(savedLanguage);
+            updateSuccessfulDays();
+            setInterval(updateSuccessfulDays, 60 * 60 * 1000);
+            loadTransactionFeed(true);
+            setInterval(() => loadTransactionFeed(false), FEED_REFRESH_MS);
+        });
+
+        // Reveal transaction history and plan cards smoothly as they enter the viewport.
+        function initScrollReveal() {
+            const targets = [
+                document.querySelector('.history-section .section-title'),
+                document.querySelector('.history-section > p'),
+                document.querySelector('.history-section .table-responsive'),
+                document.querySelector('#plansContainer > .section-title'),
+                ...document.querySelectorAll('#plansContainer .plan-card')
+            ].filter(Boolean);
+
+            targets.forEach((element, index) => {
+                element.classList.add('scroll-reveal');
+                if (element.classList.contains('plan-card')) {
+                    element.style.setProperty('--reveal-delay', (index % 4) * 110 + 'ms');
+                }
+            });
+
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+                !('IntersectionObserver' in window)) {
+                targets.forEach(element => element.classList.add('is-visible'));
+                return;
+            }
+
+            const observer = new IntersectionObserver((entries, currentObserver) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                        currentObserver.unobserve(entry.target);
+                    }
+                });
+            }, {
+                threshold: 0.12,
+                rootMargin: '0px 0px -45px 0px'
+            });
+
+            targets.forEach(element => observer.observe(element));
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initScrollReveal, { once: true });
+        } else {
+            initScrollReveal();
+        }
+
+        window.onclick = function(event) {
+            if (event.target == modal) {
+                closeModal();
+            }
+            if (event.target == document.getElementById('customAlertModal')) {
+                closeCustomAlert();
+            }
+        }
+    </script>
+</body>
+</html>
+ + (Number.isFinite(amount) ? amount : 0).toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function renderPortfolioTransactions() {
+            const body = document.getElementById('userTransactionsBody');
+            if (!body) return;
+            const type = document.getElementById('portfolioTypeFilter')?.value || 'all';
+            const status = document.getElementById('portfolioStatusFilter')?.value || 'all';
+            const query = (document.getElementById('portfolioSearch')?.value || '').trim().toLowerCase();
+            const rows = portfolioTransactions.filter(tx => {
+                if (type !== 'all' && tx.type !== type) return false;
+                if (status !== 'all' && String(tx.status || '') !== status) return false;
+                const searchable = [tx.type, tx.amount, tx.method, tx.details, tx.status, tx.date, tx.id].join(' ').toLowerCase();
+                return !query || searchable.includes(query);
+            });
+
+            body.replaceChildren();
+            if (!rows.length) {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 6;
+                cell.textContent = portfolioTransactions.length
+                    ? 'No transactions match these filters.'
+                    : 'No account transactions yet.';
+                cell.style.cssText = 'text-align:center;color:var(--text-muted);padding:30px;';
+                row.appendChild(cell);
+                body.appendChild(row);
+                return;
+            }
+
+            rows.forEach(tx => {
+                const row = document.createElement('tr');
+                const values = [
+                    tx.type || '—',
+                    formatPortfolioMoney(tx.amount),
+                    tx.method || '—',
+                    tx.details || '—',
+                    tx.date || '—',
+                    tx.status || '—'
+                ];
+                values.forEach((value, index) => {
+                    const cell = document.createElement('td');
+                    cell.textContent = String(value);
+                    if (index === 1) cell.style.cssText = 'font-weight:700;color:#fff;';
+                    if (index === 3) cell.style.fontSize = '12px';
+                    if (index === 4) cell.style.color = 'var(--text-muted)';
+                    if (index === 5) cell.style.cssText = 'color:var(--accent);font-weight:600;';
+                    row.appendChild(cell);
+                });
+                body.appendChild(row);
+            });
+        }
+
+        async function loadPortfolioData() {
+            const body = document.getElementById('userTransactionsBody');
+            if (body) body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:30px;">Loading account activity...</td></tr>';
+            try {
+                const response = await fetch('/api/user/portfolio', { cache: 'no-store' });
+                const result = await response.json();
+                if (!response.ok || !result.success || !result.summary) {
+                    throw new Error(result.message || 'Portfolio is unavailable');
+                }
+                const summary = result.summary;
+                document.getElementById('userBalance').textContent = formatPortfolioMoney(summary.available);
+                document.getElementById('userTotalInvested').textContent = formatPortfolioMoney(summary.total_invested);
+                document.getElementById('userTotalProfit').textContent = formatPortfolioMoney(summary.total_profit);
+                document.getElementById('userActiveDeposits').textContent = String(summary.confirmed_deposits);
+                document.getElementById('userReservedBalance').textContent = formatPortfolioMoney(summary.reserved);
+                portfolioTransactions = Array.isArray(result.transactions) ? result.transactions : [];
+                renderPortfolioTransactions();
+            } catch (error) {
+                console.error('Portfolio loading failed:', error);
+                portfolioTransactions = [];
+                if (body) body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:30px;">Portfolio data could not be loaded. Please refresh and try again.</td></tr>';
+            }
+        }
+
+        function downloadPortfolioCsv() {
+            if (!portfolioTransactions.length) {
+                showCustomAlert('There are no account transactions to export.', 'Nothing to export');
+                return;
+            }
+            const headers = ['ID', 'Type', 'Amount USD', 'Method', 'Details', 'Date', 'Status'];
+            const values = portfolioTransactions.map(tx => [
+                tx.id, tx.type, Number(tx.amount || 0).toFixed(2), tx.method, tx.details, tx.date, tx.status
+            ]);
+            const escapeCsv = value => '"' + String(value ?? '').replace(/"/g, '""') + '"';
+            const csv = '\uFEFF' + [headers, ...values].map(row => row.map(escapeCsv).join(',')).join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'apex-account-history.csv';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
         }
 
         function loadUserData(email, providedData = null) {
