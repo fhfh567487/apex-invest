@@ -567,19 +567,7 @@
     <header>
         <div class="header-left">
             <div class="logo" onclick="toggleDashboard(false)">Apex <span>Invest</span></div>
-            <div class="settings-wrap">
-                <button type="button" class="settings-toggle" id="settingsToggle" onclick="toggleSettingsMenu()" aria-expanded="false" aria-controls="settingsPanel">
-                    <span class="settings-icon">⚙</span><span class="settings-label" data-settings-label>Settings</span>
-                </button>
-                <div class="settings-panel" id="settingsPanel" hidden>
-                    <div class="settings-panel-title" data-settings-title>Language / Язык</div>
-                    <div class="language-switch" aria-label="Language">
-                        <button type="button" class="language-btn" data-language="en" onclick="setSiteLanguage('en')">EN</button>
-                        <button type="button" class="language-btn" data-language="ru" onclick="setSiteLanguage('ru')">RU</button>
-                    </div>
-                </div>
-            </div>
-            <div class="auth-buttons" id="authButtonsBlock">
+
                 <button class="auth-btn login" onclick="openAuthModal('login')">Sign In</button>
                 <button class="auth-btn register" onclick="openAuthModal('register')">Register</button>
             </div>
