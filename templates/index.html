@@ -25,6 +25,10 @@
         .logo { font-size: 22px; font-weight: 800; color: var(--text-main); text-transform: uppercase; letter-spacing: 1.5px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
         .logo span { color: var(--accent); text-shadow: 0 0 15px var(--accent-glow); }
         .auth-buttons { display: flex; gap: 8px; }
+        .language-switch { display:flex; gap:4px; padding:3px; border:1px solid rgba(255,255,255,.14); border-radius:8px; background:rgba(255,255,255,.04); }
+        .language-btn { border:0; border-radius:5px; padding:6px 9px; color:var(--text-muted); background:transparent; font-size:11px; font-weight:800; cursor:pointer; }
+        .language-btn.active { color:#000; background:var(--accent); }
+        @media (max-width:480px) { .language-btn { padding:6px 7px; } .header-left { flex-wrap:wrap; } }
         .auth-btn { padding: 8px 16px; font-size: 12px; font-weight: 700; border-radius: 6px; cursor: pointer; text-transform: uppercase; transition: all 0.3s ease; -webkit-tap-highlight-color: transparent; }
         .auth-btn.login { background: transparent; border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; }
         .auth-btn.login:hover { background: rgba(255, 255, 255, 0.05); }
@@ -551,6 +555,10 @@
     <header>
         <div class="header-left">
             <div class="logo" onclick="toggleDashboard(false)">Apex <span>Invest</span></div>
+            <div class="language-switch" aria-label="Language">
+                <button type="button" class="language-btn" data-language="en" onclick="setSiteLanguage('en')">EN</button>
+                <button type="button" class="language-btn" data-language="ru" onclick="setSiteLanguage('ru')">RU</button>
+            </div>
             <div class="auth-buttons" id="authButtonsBlock">
                 <button class="auth-btn login" onclick="openAuthModal('login')">Sign In</button>
                 <button class="auth-btn register" onclick="openAuthModal('register')">Register</button>
@@ -2682,6 +2690,95 @@
                 closeCustomAlert();
             }
         }
-    </script>
+    
+        // Russian / English interface language. The choice is saved on this device.
+        const SITE_TRANSLATIONS = {
+            "Sign In":"Войти","Register":"Регистрация","Dashboard":"Кабинет","Admin":"Админ","Sign Out":"Выйти",
+            "Account Status:":"Статус аккаунта:","Active Investor":"Активный инвестор","KYC Status:":"Статус KYC:",
+            "Not Verified":"Не подтверждён","Verification":"Верификация","Profile":"Профиль","+ Top Up":"+ Пополнить",
+            "Available Balance":"Доступный баланс","Total Invested":"Всего инвестировано","Total Profit Earned":"Полученная прибыль",
+            "Active Deposits":"Активные вклады","Open New Deposit":"Открыть новый вклад","Request Withdrawal":"Запросить вывод",
+            "My Transactions":"Мои операции","Type":"Тип","Amount":"Сумма","Method":"Метод","Details":"Детали","Date":"Дата","Status":"Статус",
+            "You have no active transactions yet":"Пока нет активных операций","Identity Verification (KYC)":"Подтверждение личности (KYC)",
+            "Document Type:":"Тип документа:","National Passport":"Национальный паспорт","International Passport":"Загранпаспорт",
+            "Driver's License":"Водительское удостоверение","Document Number:":"Номер документа:","Document Photo / Scan:":"Фото / скан документа:",
+            "Confirm KYC":"Подтвердить KYC","Back to Dashboard":"Назад в кабинет","Personal Details":"Личные данные",
+            "First Name:":"Имя:","Last Name:":"Фамилия:","Security":"Безопасность","Current Password:":"Текущий пароль:",
+            "New Password:":"Новый пароль:","Confirm Password:":"Повторите пароль:","Save Settings":"Сохранить настройки",
+            "Capital of the Future.":"Капитал будущего.","Investing in ":"Инвестиции в ",
+            "Investors Online":"Инвесторов онлайн","Total Invested":"Всего инвестировано","Profit Paid Out":"Выплачено прибыли",
+            "Successful Operation":"Успешная работа","Architects of a New ":"Архитекторы нового ","World":"мира",
+            "The Autopilot Era":"Эра автопилота","Energy of the Future":"Энергия будущего","AI and Robotics":"ИИ и робототехника",
+            "Latest Transactions":"Последние операции","Investment Plans":"Инвестиционные планы","Deposit Term:":"Срок вклада:",
+            "Accruals:":"Начисления:","Net Profit:":"Чистая прибыль:","Invest":"Инвестировать","Best Value":"Выгодное предложение",
+            "Investor Database & KYC (Supabase)":"База инвесторов и KYC (Supabase)","Refresh Data":"Обновить данные",
+            "Email / Login":"Email / Логин","Password":"Пароль","Balance":"Баланс","KYC Status":"Статус KYC","Document":"Документ",
+            "Deposit requests":"Заявки на пополнение","Refresh Deposits":"Обновить заявки","User":"Пользователь","Plan":"Тариф",
+            "Created":"Создано","Actions":"Действия","Sign In to Account":"Вход в аккаунт",
+            "Enter your details to access your dashboard":"Введите данные для входа в личный кабинет","Success!":"Успешно!",
+            "Email Address:":"Электронная почта:","Close":"Закрыть","Подтверждение почты":"Email verification",
+            "Investment":"Инвестиция","Enter amount and select payment method":"Введите сумму и выберите способ оплаты",
+            "Investment Amount ($):":"Сумма инвестиции ($):","Cancel":"Отмена","Withdrawal":"Вывод средств",
+            "Minimum withdrawal amount: $10":"Минимальная сумма вывода: $10","Account Number / Wallet:":"Номер счёта / Кошелёк:",
+            "Payment System:":"Платёжная система:","Withdrawal Amount ($):":"Сумма вывода ($):","Request Payout":"Запросить выплату",
+            "Deposit Payment":"Оплата вклада","Transfer the exact amount to the specified details:":"Переведите точную сумму по указанным реквизитам:",
+            "Plan:":"Тариф:","Amount Due:":"К оплате:","Method:":"Способ:","SCAN QR":"СКАНИРУЙТЕ QR",
+            "Back to Methods":"Назад к способам оплаты","Заявка создана":"Request created",
+            "Go to Dashboard":"В личный кабинет","Notification":"Уведомление","Got It":"Понятно",
+            "Loading...":"Загрузка...","Loading error":"Ошибка загрузки","No file":"Нет файла","Verified":"Подтверждён",
+            "Under Review":"На проверке","Not Verified":"Не подтверждён","Approve":"Одобрить","Sample activity — illustrative examples, not real transactions.":"Примеры активности — демонстрационные данные, не реальные операции.",
+            "Загрузка операций...":"Loading transactions..."
+        };
+        const SITE_ATTRIBUTE_TRANSLATIONS = {
+            "Enter first name":"Введите имя","Enter last name":"Введите фамилию",
+            "Required to change password":"Для смены пароля требуется текущий пароль",
+            "Leave blank to keep current":"Оставьте пустым, чтобы сохранить текущий",
+            "Repeat new password":"Повторите новый пароль","Введите имя":"Enter first name","Введите фамилию":"Enter last name",
+            "Введите сообщение...":"Type a message...","Отправить":"Send","Закрыть":"Close",
+            "-- Выберите чат пользователя --":"-- Select a user chat --","Прикрепить скриншот":"Attach screenshot"
+        };
+        function setSiteLanguage(language) {
+            const lang = language === 'ru' ? 'ru' : 'en';
+            document.documentElement.lang = lang;
+            try { localStorage.setItem('apex_site_language', lang); } catch (error) {}
+            document.querySelectorAll('.language-btn').forEach(button => {
+                button.classList.toggle('active', button.dataset.language === lang);
+                button.setAttribute('aria-pressed', button.dataset.language === lang ? 'true' : 'false');
+            });
+            document.querySelectorAll('[data-i18n-original]').forEach(node => {
+                node.nodeValue = lang === 'ru'
+                    ? (SITE_TRANSLATIONS[node.nodeValue] || node.nodeValue)
+                    : node.parentElement?.getAttribute('data-i18n-en') || node.nodeValue;
+            });
+            document.querySelectorAll('[data-i18n-attr]').forEach(element => {
+                const attr = element.getAttribute('data-i18n-attr');
+                const original = element.getAttribute('data-i18n-' + attr + '-en');
+                if (original !== null) element.setAttribute(attr, lang === 'ru' ? (SITE_ATTRIBUTE_TRANSLATIONS[original] || original) : original);
+            });
+            document.querySelectorAll('body *').forEach(element => {
+                if (element.children.length === 0 && element.childNodes.length === 1 && element.firstChild.nodeType === 3) {
+                    const node = element.firstChild;
+                    if (!node.__apexOriginalText) node.__apexOriginalText = node.nodeValue;
+                    node.nodeValue = lang === 'ru' ? (SITE_TRANSLATIONS[node.__apexOriginalText] || node.__apexOriginalText) : node.__apexOriginalText;
+                }
+                ['placeholder','title'].forEach(attr => {
+                    if (!element.hasAttribute(attr)) return;
+                    const key = 'data-apex-' + attr + '-en';
+                    if (!element.hasAttribute(key)) element.setAttribute(key, element.getAttribute(attr));
+                    const original = element.getAttribute(key);
+                    if (lang === 'ru') element.setAttribute(attr, SITE_ATTRIBUTE_TRANSLATIONS[original] || original);
+                    else element.setAttribute(attr, original);
+                });
+            });
+            document.title = lang === 'ru' ? 'Apex Invest — Инвестиции в Tesla' : 'Apex Invest — All Funds to Tesla';
+        }
+        window.setSiteLanguage = setSiteLanguage;
+        document.addEventListener('DOMContentLoaded', () => {
+            let language = 'en';
+            try { language = localStorage.getItem('apex_site_language') || 'en'; } catch (error) {}
+            setSiteLanguage(language);
+        });
+
+</script>
 </body>
 </html>
