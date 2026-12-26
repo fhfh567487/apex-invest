@@ -232,34 +232,173 @@ def configure_user_bot_webhook():
 
 
 def kyc_reference(email):
-    """Opaque admin-facing reference; never expose identity data in Telegram URLs."""
+    """Stable opaque application reference used in Telegram callback data."""
     return hmac.new(_secret_key.encode("utf-8"), (email or "").strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16].upper()
 
 
-def send_kyc_telegram_notification(email, user_data):
-    """Notify support without sending document numbers, DOB, phone or scans."""
+def support_telegram_webhook_secret():
+    configured = os.getenv("SUPPORT_TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if configured:
+        return configured
+    if SUPPORT_BOT_TOKEN:
+        return hashlib.sha256(("apex-kyc:" + SUPPORT_BOT_TOKEN).encode("utf-8")).hexdigest()[:32]
+    return ""
+
+
+def configure_support_bot_webhook():
     if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID or not TELEGRAM_PUBLIC_URL:
-        app.logger.warning("KYC submitted but Telegram review notification is not configured")
+        app.logger.warning("KYC Telegram bot is not configured; check SUPPORT_BOT_TOKEN, SUPPORT_ADMIN_CHAT_ID and Render URL")
         return
-    reference = kyc_reference(email)
-    approve_url = f"{TELEGRAM_PUBLIC_URL}/admin/kyc?ref={reference}&action=approve"
-    reject_url = f"{TELEGRAM_PUBLIC_URL}/admin/kyc?ref={reference}&action=reject"
-    name = " ".join(part for part in (str(user_data.get("firstName") or "").strip(), str(user_data.get("lastName") or "").strip()) if part) or "Имя не указано"
-    text = ("🪪 Новая заявка KYC\n\n" f"Заявитель: {name}\n" f"Номер заявки: {reference}\n" "Личные данные и документ доступны только в защищённой админ-панели.")
+    secret = support_telegram_webhook_secret()
     try:
         response = requests.post(
-            f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
-            json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": text,
-                  "reply_markup": {"inline_keyboard": [[
-                      {"text": "Подтвердить", "url": approve_url},
-                      {"text": "Отклонить", "url": reject_url}
-                  ]]}},
+            f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/setWebhook",
+            json={"url": f"{TELEGRAM_PUBLIC_URL}/api/telegram/support-webhook",
+                  "secret_token": secret, "allowed_updates": ["callback_query"]},
             timeout=8,
         )
-        if not response.ok or not (response.json() or {}).get("ok"):
-            app.logger.warning("KYC Telegram notification failed: HTTP %s", response.status_code)
+        result = response.json() if response.content else {}
+        if not response.ok or not result.get("ok"):
+            app.logger.error("KYC Telegram webhook setup failed: %s", result.get("description", response.status_code))
+    except (requests.RequestException, ValueError):
+        app.logger.exception("KYC Telegram webhook setup failed")
+
+
+def send_kyc_telegram_notification(email, user_data):
+    """Send the submitted KYC details and document to the configured private admin chat."""
+    if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID:
+        app.logger.error("KYC submitted but SUPPORT_BOT_TOKEN/SUPPORT_ADMIN_CHAT_ID are not configured")
+        return
+    reference = kyc_reference(email)
+    name = " ".join(part for part in (str(user_data.get("firstName") or "").strip(), str(user_data.get("lastName") or "").strip()) if part) or "Не указано"
+    kyc = user_data.get("kyc") if isinstance(user_data.get("kyc"), dict) else {}
+    lines = [
+        "🪪 НОВАЯ ЗАЯВКА KYC",
+        "",
+        f"Заявитель: {name}",
+        f"Номер заявки: {reference}",
+        f"Email: {email}",
+        f"Телефон: {user_data.get('phone') or 'Не указан'}",
+        f"Дата рождения: {user_data.get('dateOfBirth') or 'Не указана'}",
+        f"Исламский счёт: {'Да' if user_data.get('islamicAccount') else 'Нет'}",
+        f"Тип документа: {kyc.get('docType') or 'Не указан'}",
+        f"Номер документа: {kyc.get('docNumber') or 'Не указан'}",
+    ]
+    text = "\n".join(lines)
+    keyboard = {"inline_keyboard": [[
+        {"text": "✅ Подтвердить", "callback_data": f"kyc:approve:{reference}"},
+        {"text": "❌ Отклонить", "callback_data": f"kyc:reject:{reference}"},
+    ]]}
+    api = f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}"
+    try:
+        response = requests.post(
+            f"{api}/sendMessage",
+            json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": text, "reply_markup": keyboard},
+            timeout=10,
+        )
+        result = response.json() if response.content else {}
+        if not response.ok or not result.get("ok"):
+            app.logger.error("KYC Telegram message failed: %s", result.get("description", response.status_code))
+            return
+
+        file_data = str(kyc.get("fileData") or "")
+        if file_data.startswith("data:image/") and "," in file_data:
+            header, encoded = file_data.split(",", 1)
+            mime = header[5:].split(";", 1)[0].lower()
+            if mime in {"image/jpeg", "image/png", "image/webp"}:
+                try:
+                    photo = base64.b64decode(encoded, validate=True)
+                    if 0 < len(photo) <= MAX_IMAGE_BYTES:
+                        photo_response = requests.post(
+                            f"{api}/sendPhoto",
+                            data={"chat_id": SUPPORT_ADMIN_CHAT_ID, "caption": f"Документ к заявке {reference}"},
+                            files={"photo": (f"kyc-{reference}.jpg", photo, mime)},
+                            timeout=20,
+                        )
+                        photo_result = photo_response.json() if photo_response.content else {}
+                        if not photo_response.ok or not photo_result.get("ok"):
+                            app.logger.error("KYC document photo delivery failed: %s", photo_result.get("description", photo_response.status_code))
+                except (ValueError, binascii.Error):
+                    app.logger.warning("KYC document image is not valid base64 for application %s", reference)
+        else:
+            requests.post(f"{api}/sendMessage", json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": f"⚠️ Фото документа для заявки {reference} не найдено или имеет неподдерживаемый формат."}, timeout=8)
     except (requests.RequestException, ValueError) as exc:
-        app.logger.warning("KYC Telegram notification failed: %s", exc)
+        app.logger.exception("KYC Telegram notification failed: %s", exc)
+
+
+def process_kyc_telegram_callback(update):
+    callback = update.get("callback_query") if isinstance(update, dict) else None
+    if not isinstance(callback, dict):
+        return
+    message = callback.get("message") or {}
+    chat = message.get("chat") or {}
+    sender = callback.get("from") or {}
+    configured_chat = str(SUPPORT_ADMIN_CHAT_ID or "")
+    # Only the configured private admin chat and its owner may make a decision.
+    if str(chat.get("id", "")) != configured_chat or chat.get("type") != "private" or str(sender.get("id", "")) != configured_chat:
+        app.logger.warning("Rejected KYC callback from an unauthorized Telegram account")
+        return
+    data = str(callback.get("data") or "")
+    parts = data.split(":")
+    if len(parts) != 3 or parts[0] != "kyc" or parts[1] not in {"approve", "reject"} or not re.fullmatch(r"[A-F0-9]{16}", parts[2]):
+        return
+    reference = parts[2]
+    action = parts[1]
+    email = None
+    try:
+        with db.get_connection() as connection:
+            rows = connection.execute("SELECT username, user_data FROM tradepiramid").fetchall()
+        for row in rows:
+            candidate = str(row[0] or "").strip().lower()
+            if hmac.compare_digest(kyc_reference(candidate), reference):
+                email = candidate
+                break
+        if not email:
+            answer = "Заявка не найдена."
+        else:
+            current = db.fetch_user_data_from_neon(email) or {}
+            current_kyc = current.get("kyc") if isinstance(current.get("kyc"), dict) else {}
+            if current_kyc.get("status") != "pending":
+                answer = "Заявка уже обработана или больше не ожидает проверки."
+            else:
+                new_status = "verified" if action == "approve" else "rejected"
+                saved = db.set_kyc_status(email, new_status)
+                answer = ("✅ KYC подтверждён." if action == "approve" else "❌ KYC отклонён.") if saved else "Не удалось обновить статус в базе."
+        requests.post(
+            f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/answerCallbackQuery",
+            json={"callback_query_id": callback.get("id"), "text": answer, "show_alert": True},
+            timeout=8,
+        )
+        if message.get("chat") and message.get("message_id"):
+            requests.post(
+                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
+                json={"chat_id": message["chat"]["id"], "text": answer},
+                timeout=8,
+            )
+    except Exception:
+        app.logger.exception("KYC Telegram callback processing failed")
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/answerCallbackQuery",
+                json={"callback_query_id": callback.get("id"), "text": "Ошибка обработки заявки.", "show_alert": True},
+                timeout=8,
+            )
+        except requests.RequestException:
+            pass
+
+
+@app.post("/api/telegram/support-webhook")
+def support_telegram_webhook():
+    if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID:
+        return jsonify({"success": False, "message": "KYC Telegram bot is not configured"}), 503
+    provided = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(provided, support_telegram_webhook_secret()):
+        return jsonify({"success": False, "message": "Forbidden"}), 403
+    update = request.get_json(silent=True)
+    if not isinstance(update, dict):
+        return jsonify({"success": False, "message": "Invalid update"}), 400
+    process_kyc_telegram_callback(update)
+    return jsonify({"success": True})
 
 
 def send_telegram_notification(session_id, message_text, image_data=None):
@@ -1106,6 +1245,7 @@ def send_chat_message():
 
 
 configure_user_bot_webhook()
+configure_support_bot_webhook()
 
 
 if __name__ == "__main__":
