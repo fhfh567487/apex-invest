@@ -872,9 +872,11 @@ input:focus, select:focus, textarea:focus {
             <div class="dash-card" style="padding: 30px;">
                 <div style="margin-bottom:25px; padding:16px; border:1px solid rgba(212,175,55,.2); border-radius:12px; background:rgba(212,175,55,.04);">
                     <label style="display:block; color:var(--text-muted); font-size:12px; font-weight:700; text-transform:uppercase; margin-bottom:10px;">Interface Language</label>
-                    <div style="display:flex; gap:10px;">
-                        <button type="button" class="dash-action-btn language-choice" data-site-language="en" onclick="setSiteLanguage('en')" style="flex:1; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">English</button>
-                        <button type="button" class="dash-action-btn language-choice" data-site-language="ru" onclick="setSiteLanguage('ru')" style="flex:1; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">Русский</button>
+                    <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                        <button type="button" class="dash-action-btn language-choice" data-site-language="en" onclick="setSiteLanguage('en')" style="flex:1 1 42%; min-width:110px; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">English</button>
+                        <button type="button" class="dash-action-btn language-choice" data-site-language="ru" onclick="setSiteLanguage('ru')" style="flex:1 1 42%; min-width:110px; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">Русский</button>
+                        <button type="button" class="dash-action-btn language-choice" data-site-language="zh" onclick="setSiteLanguage('zh')" style="flex:1 1 42%; min-width:110px; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">中文</button>
+                        <button type="button" class="dash-action-btn language-choice" data-site-language="ja" onclick="setSiteLanguage('ja')" style="flex:1 1 42%; min-width:110px; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">日本語</button>
                     </div>
                 </div>
                 <h2 style="font-size: 24px; color: #fff; margin-bottom: 25px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">Personal Details</h2>
@@ -2892,26 +2894,92 @@ input:focus, select:focus, textarea:focus {
             "Leave blank to keep current":"Оставьте пустым, чтобы не менять пароль",
             "Repeat new password":"Повторите новый пароль"
         };
+        const SITE_TRANSLATIONS_ZH = {
+            "Interface Language":"界面语言","Personal Details":"个人资料","First Name:":"名字：","Last Name:":"姓氏：",
+            "Enter first name":"请输入名字","Enter last name":"请输入姓氏","Security":"安全","Current Password:":"当前密码：",
+            "New Password:":"新密码：","Confirm Password:":"确认密码：","Required to change password":"更改密码时必填",
+            "Leave blank to keep current":"留空则保持当前密码","Repeat new password":"请再次输入新密码",
+            "Save Settings":"保存设置","Back to Dashboard":"返回控制面板","Sign In":"登录","Register":"注册",
+            "Dashboard":"控制面板","Admin":"管理员","Sign Out":"退出登录","Account Status:":"账户状态：",
+            "Active Investor":"活跃投资者","KYC Status:":"身份验证状态：","Not Verified":"未验证","Verification":"身份验证",
+            "Profile":"个人资料","+ Top Up":"+ 充值","Available Balance":"可用余额","Total Invested":"总投资额",
+            "Total Profit Earned":"累计收益","Active Deposits":"活跃存款","Open New Deposit":"开设新存款",
+            "Request Withdrawal":"申请提现","My Transactions":"我的交易","Type":"类型","Amount":"金额","Method":"方式",
+            "Details":"详情","Date":"日期","Status":"状态","You have no active transactions yet":"目前没有活跃交易",
+            "Identity Verification (KYC)":"身份验证 (KYC)","Document Type:":"证件类型：","National Passport":"护照",
+            "International Passport":"国际护照","Driver's License":"驾驶证","Document Number:":"证件号码：",
+            "Document Photo / Scan:":"证件照片 / 扫描件：","Confirm KYC":"确认身份验证","Capital of the Future.":"未来资本。",
+            "Investors Online":"在线投资者","Profit Paid Out":"已支付收益","Successful Operation":"成功运营",
+            "The Autopilot Era":"自动化时代","Energy of the Future":"未来能源","AI and Robotics":"人工智能与机器人",
+            "Latest Transactions":"最新交易","Investment Plans":"投资计划","Deposit Term:":"存款期限：",
+            "Accruals:":"收益 начисления：","Net Profit:":"净利润：","Invest":"投资","Best Value":"超值选择",
+            "Investor Database & KYC (Supabase)":"投资者数据库与身份验证 (Supabase)","Refresh Data":"刷新数据",
+            "Email / Login":"邮箱 / 登录名","Password":"密码","Balance":"余额","KYC Status":"身份验证状态",
+            "Document":"证件","Deposit requests":"充值申请","Refresh Deposits":"刷新充值申请","User":"用户",
+            "Plan":"计划","Created":"创建时间","Actions":"操作","Sign In to Account":"登录账户",
+            "Enter your details to access your dashboard":"输入信息以访问个人控制面板","Success!":"成功！",
+            "Email Address:":"电子邮箱：","Close":"关闭","Investment":"投资","Enter amount and select payment method":"输入金额并选择付款方式",
+            "Investment Amount ($):":"投资金额 ($)：","Cancel":"取消","Withdrawal":"提现",
+            "Minimum withdrawal amount: $10":"最低提现金额：$10","Account Number / Wallet:":"账户号码 / 钱包：",
+            "Payment System:":"支付系统：","Withdrawal Amount ($):":"提现金额 ($)：","Request Payout":"申请付款",
+            "Deposit Payment":"存款付款","Transfer the exact amount to the specified details:":"请向指定账户转入准确金额：",
+            "Plan:":"计划：","Amount Due:":"应付金额：","Method:":"方式：","Back to Methods":"返回付款方式",
+            "Go to Dashboard":"前往控制面板","Notification":"通知","Got It":"知道了","Loading...":"加载中...",
+            "Loading error":"加载错误","No file":"没有文件","Verified":"已验证","Under Review":"审核中",
+            "Approve":"批准","Sample activity — illustrative examples, not real transactions.":"示例活动 — 仅供演示，并非真实交易。"
+        };
+        const SITE_TRANSLATIONS_JA = {
+            "Interface Language":"表示言語","Personal Details":"個人情報","First Name:":"名：","Last Name:":"姓：",
+            "Enter first name":"名を入力","Enter last name":"姓を入力","Security":"セキュリティ","Current Password:":"現在のパスワード：",
+            "New Password:":"新しいパスワード：","Confirm Password:":"パスワードの確認：","Required to change password":"パスワード変更に必要です",
+            "Leave blank to keep current":"変更しない場合は空欄のままにしてください","Repeat new password":"新しいパスワードを再入力",
+            "Save Settings":"設定を保存","Back to Dashboard":"ダッシュボードに戻る","Sign In":"ログイン","Register":"登録",
+            "Dashboard":"ダッシュボード","Admin":"管理者","Sign Out":"ログアウト","Account Status:":"アカウント状態：",
+            "Active Investor":"アクティブ投資家","KYC Status:":"本人確認状況：","Not Verified":"未確認","Verification":"本人確認",
+            "Profile":"プロフィール","+ Top Up":"+ 入金","Available Balance":"利用可能残高","Total Invested":"投資合計",
+            "Total Profit Earned":"累計利益","Active Deposits":"有効な預金","Open New Deposit":"新規預金を開設",
+            "Request Withdrawal":"出金を申請","My Transactions":"取引履歴","Type":"種類","Amount":"金額","Method":"方法",
+            "Details":"詳細","Date":"日付","Status":"状態","You have no active transactions yet":"現在、有効な取引はありません",
+            "Identity Verification (KYC)":"本人確認 (KYC)","Document Type:":"書類の種類：","National Passport":"パスポート",
+            "International Passport":"国際パスポート","Driver's License":"運転免許証","Document Number:":"書類番号：",
+            "Document Photo / Scan:":"書類の写真 / スキャン：","Confirm KYC":"本人確認を確定","Capital of the Future.":"未来の資本。",
+            "Investors Online":"オンライン投資家","Profit Paid Out":"支払済み利益","Successful Operation":"運用実績",
+            "The Autopilot Era":"自動運転の時代","Energy of the Future":"未来のエネルギー","AI and Robotics":"AIとロボティクス",
+            "Latest Transactions":"最新の取引","Investment Plans":"投資プラン","Deposit Term:":"預入期間：",
+            "Accruals:":" начис начис：","Net Profit:":"純利益：","Invest":"投資する","Best Value":"おすすめ",
+            "Investor Database & KYC (Supabase)":"投資家データベースと本人確認 (Supabase)","Refresh Data":"データを更新",
+            "Email / Login":"メール / ログイン","Password":"パスワード","Balance":"残高","KYC Status":"本人確認状況",
+            "Document":"書類","Deposit requests":"入金申請","Refresh Deposits":"入金申請を更新","User":"ユーザー",
+            "Plan":"プラン","Created":"作成日","Actions":"操作","Sign In to Account":"アカウントにログイン",
+            "Enter your details to access your dashboard":"情報を入力してダッシュボードにアクセス","Success!":"成功！",
+            "Email Address:":"メールアドレス：","Close":"閉じる","Investment":"投資","Enter amount and select payment method":"金額を入力して支払い方法を選択",
+            "Investment Amount ($):":"投資額 ($)：","Cancel":"キャンセル","Withdrawal":"出金",
+            "Minimum withdrawal amount: $10":"最低出金額：$10","Account Number / Wallet:":"口座番号 / ウォレット：",
+            "Payment System:":"決済システム：","Withdrawal Amount ($):":"出金額 ($)：","Request Payout":"出金を申請",
+            "Deposit Payment":"入金","Transfer the exact amount to the specified details:":"指定された情報に正確な金額を送金してください：",
+            "Plan:":"プラン：","Amount Due:":"お支払い金額：","Method:":"方法：","Back to Methods":"支払い方法に戻る",
+            "Go to Dashboard":"ダッシュボードへ","Notification":"通知","Got It":"確認","Loading...":"読み込み中...",
+            "Loading error":"読み込みエラー","No file":"ファイルなし","Verified":"確認済み","Under Review":"審査中",
+            "Approve":"承認","Sample activity — illustrative examples, not real transactions.":"サンプル表示 — 説明用であり、実際の取引ではありません。"
+        };
         function setSiteLanguage(language) {
-            const lang = language === 'ru' ? 'ru' : 'en';
+            const lang = ['en', 'ru', 'zh', 'ja'].includes(language) ? language : 'en';
+            const dictionaries = { ru: SITE_TRANSLATIONS_RU, zh: SITE_TRANSLATIONS_ZH, ja: SITE_TRANSLATIONS_JA };
+            const dictionary = dictionaries[lang] || {};
             document.documentElement.lang = lang;
             try { localStorage.setItem('apex_site_language', lang); } catch (error) {}
             document.querySelectorAll('body *').forEach(element => {
                 if (element.children.length === 0 && element.childNodes.length === 1 && element.firstChild.nodeType === 3) {
                     const node = element.firstChild;
                     if (node.__apexOriginalText === undefined) node.__apexOriginalText = node.nodeValue;
-                    node.nodeValue = lang === 'ru'
-                        ? (SITE_TRANSLATIONS_RU[node.__apexOriginalText] || node.__apexOriginalText)
-                        : node.__apexOriginalText;
+                    node.nodeValue = dictionary[node.__apexOriginalText] || node.__apexOriginalText;
                 }
                 ['placeholder','title'].forEach(attr => {
                     if (!element.hasAttribute(attr)) return;
                     const key = 'data-apex-original-' + attr;
                     if (!element.hasAttribute(key)) element.setAttribute(key, element.getAttribute(attr));
                     const original = element.getAttribute(key);
-                    element.setAttribute(attr, lang === 'ru'
-                        ? (SITE_ATTRIBUTE_TRANSLATIONS_RU[original] || original)
-                        : original);
+                    element.setAttribute(attr, dictionary[original] || (lang === 'ru' ? SITE_ATTRIBUTE_TRANSLATIONS_RU[original] : null) || original);
                 });
             });
             document.querySelectorAll('.language-choice').forEach(button => {
@@ -2921,7 +2989,8 @@ input:focus, select:focus, textarea:focus {
                 button.style.borderColor = active ? 'var(--accent)' : 'rgba(255,255,255,.15)';
                 button.setAttribute('aria-pressed', active ? 'true' : 'false');
             });
-            document.title = lang === 'ru' ? 'Apex Invest — Инвестиции в Tesla' : 'Apex Invest — All Funds to Tesla';
+            const titles = { ru: 'Apex Invest — Инвестиции в Tesla', zh: 'Apex Invest — 特斯拉投资', ja: 'Apex Invest — テスラへの投資' };
+            document.title = titles[lang] || 'Apex Invest — All Funds to Tesla';
         }
         window.setSiteLanguage = setSiteLanguage;
 
@@ -2940,6 +3009,7 @@ input:focus, select:focus, textarea:focus {
         window.addEventListener('DOMContentLoaded', () => {
             let savedLanguage = 'en';
             try { savedLanguage = localStorage.getItem('apex_site_language') || 'en'; } catch (error) {}
+            if (!['en', 'ru', 'zh', 'ja'].includes(savedLanguage)) savedLanguage = 'en';
             setSiteLanguage(savedLanguage);
             updateSuccessfulDays();
             setInterval(updateSuccessfulDays, 60 * 60 * 1000);
