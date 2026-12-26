@@ -552,13 +552,17 @@ def update_user_data_fields(email, fields):
         return row
 
 
-def set_kyc_status(email, status):
+def set_kyc_status(email, status, rejection_reason=None):
+    """Update KYC status and persist the administrator's rejection reason."""
     with get_connection() as connection:
         row = connection.execute(
             """UPDATE tradepiramid
-               SET user_data = jsonb_set(COALESCE(user_data, '{}'::jsonb), '{kyc,status}', to_jsonb(%s::text), true)
+               SET user_data = jsonb_set(
+                   jsonb_set(COALESCE(user_data, '{}'::jsonb), '{kyc,status}', to_jsonb(%s::text), true),
+                   '{kyc,rejectionReason}', to_jsonb(%s::text), true
+               )
                WHERE username = %s RETURNING username""",
-            (status, email.strip().lower()),
+            (status, (rejection_reason or "")[:1000], email.strip().lower()),
         ).fetchone()
         connection.commit()
         return row
