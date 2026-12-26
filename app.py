@@ -231,6 +231,37 @@ def configure_user_bot_webhook():
         app.logger.exception("Telegram user webhook setup failed: %s", exc)
 
 
+def kyc_reference(email):
+    """Opaque admin-facing reference; never expose identity data in Telegram URLs."""
+    return hmac.new(_secret_key.encode("utf-8"), (email or "").strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16].upper()
+
+
+def send_kyc_telegram_notification(email, user_data):
+    """Notify support without sending document numbers, DOB, phone or scans."""
+    if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID or not TELEGRAM_PUBLIC_URL:
+        app.logger.warning("KYC submitted but Telegram review notification is not configured")
+        return
+    reference = kyc_reference(email)
+    approve_url = f"{TELEGRAM_PUBLIC_URL}/admin/kyc?ref={reference}&action=approve"
+    reject_url = f"{TELEGRAM_PUBLIC_URL}/admin/kyc?ref={reference}&action=reject"
+    name = " ".join(part for part in (str(user_data.get("firstName") or "").strip(), str(user_data.get("lastName") or "").strip()) if part) or "Имя не указано"
+    text = ("🪪 *Новая заявка KYC*\n\n" f"*Заявитель:* {name}\n" f"*Номер заявки:* {reference}\n" "Личные данные и документ доступны только в защищённой админ-панели.")
+    try:
+        response = requests.post(
+            f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
+            json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": text, "parse_mode": "Markdown",
+                  "reply_markup": {"inline_keyboard": [[
+                      {"text": "Подтвердить", "url": approve_url},
+                      {"text": "Отклонить", "url": reject_url}
+                  ]]}},
+            timeout=8,
+        )
+        if not response.ok or not (response.json() or {}).get("ok"):
+            app.logger.warning("KYC Telegram notification failed: HTTP %s", response.status_code)
+    except (requests.RequestException, ValueError) as exc:
+        app.logger.warning("KYC Telegram notification failed: %s", exc)
+
+
 def send_telegram_notification(session_id, message_text, image_data=None):
     if not SUPPORT_BOT_TOKEN or not SUPPORT_ADMIN_CHAT_ID:
         return
@@ -406,6 +437,14 @@ def admin_support_page():
     if error:
         return render_template("index.html"), 403
     return render_template("admin.html")
+
+
+@app.get("/admin/kyc")
+def admin_kyc_page():
+    _, error = require_admin()
+    if error:
+        return render_template("index.html"), 403
+    return render_template("admin_kyc.html")
 
 
 @app.post("/api/auth/register")
@@ -684,9 +723,11 @@ def save_user_data():
             return jsonify({"success": False, "message": "Invalid date of birth."}), 400
     if "islamicAccount" in user_data and not isinstance(user_data["islamicAccount"], bool):
         return jsonify({"success": False, "message": "Invalid account preference."}), 400
+    previous_user_data = db.fetch_user_data_from_neon(email) or {}
+    previous_kyc_status = (previous_user_data.get("kyc") or {}).get("status", "none")
     if "kyc" in user_data:
         kyc = user_data["kyc"]
-        if not isinstance(kyc, dict) or kyc.get("status") not in {"none", "pending"}:
+        if not isinstance(kyc, dict) or kyc.get("status") not in {"none", "pending", "rejected"}:
             return jsonify({"success": False, "message": "KYC status is server-managed."}), 400
         if len(str(kyc.get("docNumber", ""))) > 128 or len(str(kyc.get("docType", ""))) > 64:
             return jsonify({"success": False, "message": "Invalid KYC fields."}), 400
@@ -697,6 +738,13 @@ def save_user_data():
     saved = db.update_user_data_fields(email, user_data)
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
+    if "kyc" in user_data and previous_kyc_status != "pending":
+        try:
+            notification_data = dict(previous_user_data)
+            notification_data.update({key: value for key, value in user_data.items() if key != "kyc"})
+            send_kyc_telegram_notification(email, notification_data)
+        except Exception:
+            app.logger.exception("Unable to send KYC notification")
     saved_data = db.fetch_user_data_from_neon(email)
     return jsonify({"success": True, "user_data": saved_data})
 
@@ -882,6 +930,36 @@ def admin_user_data():
     return jsonify({"success": True, "email": email, "user_data": user_data})
 
 
+@app.get("/api/admin/kyc/requests")
+def admin_kyc_requests():
+    _, error = require_admin()
+    if error:
+        return error
+    with db.get_connection() as connection:
+        rows = connection.execute("SELECT username, user_data FROM tradepiramid ORDER BY created_at DESC").fetchall()
+    requests_list = []
+    for row in rows:
+        email = str(row[0] or "").strip().lower()
+        raw = row[1]
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                raw = {}
+        user_data = raw if isinstance(raw, dict) else {}
+        kyc = user_data.get("kyc") if isinstance(user_data.get("kyc"), dict) else {}
+        if kyc.get("status") != "pending":
+            continue
+        requests_list.append({
+            "reference": kyc_reference(email), "email": email,
+            "firstName": str(user_data.get("firstName") or ""), "lastName": str(user_data.get("lastName") or ""),
+            "phone": str(user_data.get("phone") or ""), "dateOfBirth": str(user_data.get("dateOfBirth") or ""),
+            "islamicAccount": bool(user_data.get("islamicAccount")), "docType": str(kyc.get("docType") or ""),
+            "docNumber": str(kyc.get("docNumber") or ""), "fileData": str(kyc.get("fileData") or "")
+        })
+    return jsonify({"success": True, "requests": requests_list})
+
+
 @app.post("/api/admin/kyc/approve")
 def approve_kyc():
     _, error = require_admin()
@@ -891,7 +969,32 @@ def approve_kyc():
     email = clean_email(data.get("email"))
     if not email:
         return jsonify({"success": False, "message": "Valid email is required"}), 400
+    current = db.fetch_user_data_from_neon(email)
+    if current is None:
+        return jsonify({"success": False, "message": "User not found"}), 404
+    if (current.get("kyc") or {}).get("status") != "pending":
+        return jsonify({"success": False, "message": "KYC request is not pending"}), 409
     saved = db.set_kyc_status(email, "verified")
+    if saved is None:
+        return jsonify({"success": False, "message": "User not found"}), 404
+    return jsonify({"success": True, "email": email})
+
+
+@app.post("/api/admin/kyc/reject")
+def reject_kyc():
+    _, error = require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    email = clean_email(data.get("email"))
+    if not email:
+        return jsonify({"success": False, "message": "Valid email is required"}), 400
+    current = db.fetch_user_data_from_neon(email)
+    if current is None:
+        return jsonify({"success": False, "message": "User not found"}), 404
+    if (current.get("kyc") or {}).get("status") != "pending":
+        return jsonify({"success": False, "message": "KYC request is not pending"}), 409
+    saved = db.set_kyc_status(email, "rejected")
     if saved is None:
         return jsonify({"success": False, "message": "User not found"}), 404
     return jsonify({"success": True, "email": email})
