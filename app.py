@@ -254,7 +254,7 @@ def configure_support_bot_webhook():
         response = requests.post(
             f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/setWebhook",
             json={"url": f"{TELEGRAM_PUBLIC_URL}/api/telegram/support-webhook",
-                  "secret_token": secret, "allowed_updates": ["callback_query"]},
+                  "secret_token": secret, "allowed_updates": ["callback_query", "message"]},
             timeout=8,
         )
         result = response.json() if response.content else {}
@@ -331,6 +331,89 @@ def send_kyc_telegram_notification(email, user_data):
         app.logger.exception("KYC Telegram notification failed: %s", exc)
 
 
+def _find_kyc_email(reference):
+    with db.get_connection() as connection:
+        rows = connection.execute("SELECT username FROM tradepiramid").fetchall()
+    for row in rows:
+        candidate = str(row[0] or "").strip().lower()
+        if hmac.compare_digest(kyc_reference(candidate), reference):
+            return candidate
+    return None
+
+
+def _support_bot_request(method, payload):
+    return requests.post(
+        f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/{method}",
+        json=payload,
+        timeout=8,
+    )
+
+
+def process_kyc_telegram_message(update):
+    message = update.get("message") if isinstance(update, dict) else None
+    if not isinstance(message, dict):
+        return
+    chat = message.get("chat") or {}
+    sender = message.get("from") or {}
+    configured_chat = str(SUPPORT_ADMIN_CHAT_ID or "")
+    if (str(chat.get("id", "")) != configured_chat or chat.get("type") != "private"
+            or str(sender.get("id", "")) != configured_chat):
+        return
+    state = db.get_flow_state(configured_chat)
+    if not state or state.get("flow") != "kyc_rejection_reason":
+        return
+    reason = str(message.get("text") or "").strip()
+    if not reason:
+        _support_bot_request("sendMessage", {
+            "chat_id": configured_chat,
+            "text": "Отправьте причину текстом. Для отмены напишите /cancel.",
+        })
+        return
+    if reason.lower() in {"/cancel", "отмена", "cancel"}:
+        db.clear_flow_state(configured_chat)
+        _support_bot_request("sendMessage", {"chat_id": configured_chat, "text": "Отклонение заявки отменено."})
+        return
+    if len(reason) > 1000:
+        _support_bot_request("sendMessage", {
+            "chat_id": configured_chat,
+            "text": "Причина слишком длинная. Максимум — 1000 символов. Отправьте её ещё раз.",
+        })
+        return
+
+    payload = state.get("payload") if isinstance(state.get("payload"), dict) else {}
+    reference = str(payload.get("reference") or "")
+    if not re.fullmatch(r"[A-F0-9]{16}", reference):
+        db.clear_flow_state(configured_chat)
+        _support_bot_request("sendMessage", {"chat_id": configured_chat, "text": "Не удалось найти заявку. Начните проверку заново."})
+        return
+    email = _find_kyc_email(reference)
+    if not email:
+        db.clear_flow_state(configured_chat)
+        _support_bot_request("sendMessage", {"chat_id": configured_chat, "text": "Заявка не найдена."})
+        return
+    current = db.fetch_user_data_from_neon(email) or {}
+    current_kyc = current.get("kyc") if isinstance(current.get("kyc"), dict) else {}
+    if current_kyc.get("status") != "pending":
+        db.clear_flow_state(configured_chat)
+        _support_bot_request("sendMessage", {"chat_id": configured_chat, "text": "Заявка уже обработана или больше не ожидает проверки."})
+        return
+    saved = db.set_kyc_status(email, "rejected", reason)
+    db.clear_flow_state(configured_chat)
+    if not saved:
+        _support_bot_request("sendMessage", {"chat_id": configured_chat, "text": "Не удалось сохранить причину и отклонить заявку. Попробуйте ещё раз."})
+        return
+    original_message_id = payload.get("message_id")
+    if original_message_id:
+        _support_bot_request("editMessageReplyMarkup", {
+            "chat_id": configured_chat, "message_id": original_message_id,
+            "reply_markup": {"inline_keyboard": []},
+        })
+    _support_bot_request("sendMessage", {
+        "chat_id": configured_chat,
+        "text": f"❌ Заявка {reference} отклонена.\nПричина сохранена и будет показана пользователю:\n{reason}",
+    })
+
+
 def process_kyc_telegram_callback(update):
     callback = update.get("callback_query") if isinstance(update, dict) else None
     if not isinstance(callback, dict):
@@ -339,7 +422,6 @@ def process_kyc_telegram_callback(update):
     chat = message.get("chat") or {}
     sender = callback.get("from") or {}
     configured_chat = str(SUPPORT_ADMIN_CHAT_ID or "")
-    # Only the configured private admin chat and its owner may make a decision.
     if str(chat.get("id", "")) != configured_chat or chat.get("type") != "private" or str(sender.get("id", "")) != configured_chat:
         app.logger.warning("Rejected KYC callback from an unauthorized Telegram account")
         return
@@ -347,17 +429,9 @@ def process_kyc_telegram_callback(update):
     parts = data.split(":")
     if len(parts) != 3 or parts[0] != "kyc" or parts[1] not in {"approve", "reject"} or not re.fullmatch(r"[A-F0-9]{16}", parts[2]):
         return
-    reference = parts[2]
-    action = parts[1]
-    email = None
+    reference, action = parts[2], parts[1]
     try:
-        with db.get_connection() as connection:
-            rows = connection.execute("SELECT username, user_data FROM tradepiramid").fetchall()
-        for row in rows:
-            candidate = str(row[0] or "").strip().lower()
-            if hmac.compare_digest(kyc_reference(candidate), reference):
-                email = candidate
-                break
+        email = _find_kyc_email(reference)
         if not email:
             answer = "Заявка не найдена."
         else:
@@ -365,38 +439,42 @@ def process_kyc_telegram_callback(update):
             current_kyc = current.get("kyc") if isinstance(current.get("kyc"), dict) else {}
             if current_kyc.get("status") != "pending":
                 answer = "Заявка уже обработана или больше не ожидает проверки."
+            elif action == "reject":
+                db.set_flow_state(configured_chat, "kyc_rejection_reason", {
+                    "reference": reference,
+                    "message_id": message.get("message_id"),
+                })
+                _support_bot_request("answerCallbackQuery", {
+                    "callback_query_id": callback.get("id"),
+                    "text": "Теперь отправьте причину отклонения отдельным сообщением.",
+                    "show_alert": True,
+                })
+                _support_bot_request("sendMessage", {
+                    "chat_id": configured_chat,
+                    "text": f"✍️ Укажите причину отклонения заявки {reference}.\nОна будет показана пользователю на сайте.\nДля отмены напишите /cancel.",
+                })
+                return
             else:
-                new_status = "verified" if action == "approve" else "rejected"
-                saved = db.set_kyc_status(email, new_status)
-                answer = ("✅ KYC подтверждён." if action == "approve" else "❌ KYC отклонён.") if saved else "Не удалось обновить статус в базе."
-        requests.post(
-            f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/answerCallbackQuery",
-            json={"callback_query_id": callback.get("id"), "text": answer, "show_alert": True},
-            timeout=8,
-        )
-        if message.get("chat") and message.get("message_id"):
-            requests.post(
-                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/editMessageReplyMarkup",
-                json={"chat_id": message["chat"]["id"], "message_id": message["message_id"],
-                      "reply_markup": {"inline_keyboard": []}},
-                timeout=8,
-            )
-            requests.post(
-                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
-                json={"chat_id": message["chat"]["id"], "text": answer},
-                timeout=8,
-            )
+                saved = db.set_kyc_status(email, "verified")
+                answer = "✅ KYC подтверждён." if saved else "Не удалось обновить статус в базе."
+        _support_bot_request("answerCallbackQuery", {
+            "callback_query_id": callback.get("id"), "text": answer, "show_alert": True,
+        })
+        if message.get("message_id"):
+            _support_bot_request("editMessageReplyMarkup", {
+                "chat_id": configured_chat, "message_id": message["message_id"],
+                "reply_markup": {"inline_keyboard": []},
+            })
+        _support_bot_request("sendMessage", {"chat_id": configured_chat, "text": answer})
     except Exception:
         app.logger.exception("KYC Telegram callback processing failed")
         try:
-            requests.post(
-                f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/answerCallbackQuery",
-                json={"callback_query_id": callback.get("id"), "text": "Ошибка обработки заявки.", "show_alert": True},
-                timeout=8,
-            )
+            _support_bot_request("answerCallbackQuery", {
+                "callback_query_id": callback.get("id"),
+                "text": "Ошибка обработки заявки.", "show_alert": True,
+            })
         except requests.RequestException:
             pass
-
 
 @app.post("/api/telegram/support-webhook")
 def support_telegram_webhook():
@@ -409,6 +487,7 @@ def support_telegram_webhook():
     if not isinstance(update, dict):
         return jsonify({"success": False, "message": "Invalid update"}), 400
     process_kyc_telegram_callback(update)
+    process_kyc_telegram_message(update)
     return jsonify({"success": True})
 
 
@@ -884,7 +963,7 @@ def save_user_data():
         if kyc.get("fileData") and not valid_image_data_url(kyc.get("fileData")):
             return jsonify({"success": False, "message": "Invalid KYC document image."}), 400
         # Identity documents must be reviewed by an administrator; never auto-approve.
-        user_data["kyc"] = {**kyc, "status": "pending"}
+        user_data["kyc"] = {**kyc, "status": "pending", "rejectionReason": ""}
     saved = db.update_user_data_fields(email, user_data)
     if saved is None:
         return jsonify({"success": False, "message": "Unable to save user data"}), 502
