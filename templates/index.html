@@ -1846,14 +1846,59 @@ input:focus, select:focus, textarea:focus {
             document.getElementById('kycDocNumber').value = userData.kyc.docNumber || '';
 
             const statusBox = document.getElementById('kycStatusBox');
+            const selectedLanguage = (() => {
+                try { return localStorage.getItem('apex_site_language') || 'en'; } catch (error) { return 'en'; }
+            })();
+            const kycMessages = {
+                en: {
+                    verified: 'Your document has been successfully verified and confirmed!',
+                    pending: 'Documents are under review...',
+                    rejected: 'Your application was rejected.',
+                    reason: 'Reason:',
+                    resubmit: 'Please correct the information or document and submit it again.',
+                    empty: 'Upload a document photo for verification.'
+                },
+                ru: {
+                    verified: 'Ваш документ успешно проверен и подтверждён!',
+                    pending: 'Документы находятся на проверке...',
+                    rejected: 'Ваша заявка отклонена.',
+                    reason: 'Причина:',
+                    resubmit: 'Исправьте данные или документ и отправьте заявку повторно.',
+                    empty: 'Загрузите фотографию документа для проверки.'
+                },
+                zh: {
+                    verified: '您的文件已成功审核并确认！',
+                    pending: '文件正在审核中...',
+                    rejected: '您的申请已被拒绝。',
+                    reason: '原因：',
+                    resubmit: '请更正信息或文件后重新提交。',
+                    empty: '请上传证件照片以供审核。'
+                },
+                ja: {
+                    verified: '書類の確認が完了しました。',
+                    pending: '書類を審査中です...',
+                    rejected: '申請は却下されました。',
+                    reason: '理由：',
+                    resubmit: '情報または書類を修正して、もう一度提出してください。',
+                    empty: '確認用の書類写真をアップロードしてください。'
+                }
+            };
+            const messages = kycMessages[selectedLanguage] || kycMessages.en;
+            const statusText = document.createElement('span');
+            statusBox.replaceChildren(statusText);
             if (userData.kyc.status === 'verified') {
-                statusBox.innerHTML = '<span style="color: var(--accent);">Your document has been successfully verified and confirmed!</span>';
+                statusText.style.color = 'var(--accent)';
+                statusText.textContent = messages.verified;
             } else if (userData.kyc.status === 'pending') {
-                statusBox.innerHTML = '<span style="color: var(--warning);">Documents are under review...</span>';
+                statusText.style.color = 'var(--warning)';
+                statusText.textContent = messages.pending;
             } else if (userData.kyc.status === 'rejected') {
-                statusBox.innerHTML = '<span style="color: var(--danger);">Заявка отклонена. Исправьте данные или документ и отправьте повторно.</span>';
+                statusText.style.color = 'var(--danger)';
+                const reason = String(userData.kyc.rejectionReason || '').trim();
+                statusText.textContent = messages.rejected + (reason ? ' ' + messages.reason + ' ' + reason : '') + ' ' + messages.resubmit;
             } else {
-                statusBox.innerHTML = '<span style="color: var(--text-muted);">Upload a document photo for verification.</span>';
+                statusText.style.color = 'var(--text-muted)';
+                statusText.textContent = messages.empty;
             }
         }
 
@@ -2885,7 +2930,11 @@ input:focus, select:focus, textarea:focus {
             "Back to Methods":"Назад к способам оплаты","Go to Dashboard":"В личный кабинет",
             "Notification":"Уведомление","Got It":"Понятно","Loading...":"Загрузка...",
             "Loading error":"Ошибка загрузки","No file":"Нет файла","Verified":"Подтверждён",
-            "Under Review":"На проверке","Approve":"Одобрить",
+            "Under Review":"На проверке","Under Review...":"На проверке...","Not Verified":"Не подтверждён",
+            "Verified ✓":"Подтверждён ✓","Your document has been successfully verified and confirmed!":"Ваш документ успешно проверен и подтверждён!",
+            "Documents are under review...":"Документы находятся на проверке...","Your application was rejected.":"Ваша заявка отклонена.",
+            "Reason:":"Причина:","Please correct the information or document and submit it again.":"Исправьте данные или документ и отправьте заявку повторно.",
+            "Upload a document photo for verification.":"Загрузите фотографию документа для проверки.","Approve":"Одобрить",
             "Sample activity — illustrative examples, not real transactions.":"Примеры активности — демонстрационные данные, не реальные операции."
         };
         const SITE_ATTRIBUTE_TRANSLATIONS_RU = {
@@ -2968,20 +3017,66 @@ input:focus, select:focus, textarea:focus {
             const dictionary = dictionaries[lang] || {};
             document.documentElement.lang = lang;
             try { localStorage.setItem('apex_site_language', lang); } catch (error) {}
-            document.querySelectorAll('body *').forEach(element => {
-                if (element.children.length === 0 && element.childNodes.length === 1 && element.firstChild.nodeType === 3) {
-                    const node = element.firstChild;
-                    if (node.__apexOriginalText === undefined) node.__apexOriginalText = node.nodeValue;
-                    node.nodeValue = dictionary[node.__apexOriginalText] || node.__apexOriginalText;
+            const translateTextNode = node => {
+                if (!node || !node.nodeValue) return;
+                if (node.__apexOriginalText === undefined || node.nodeValue !== node.__apexLastTranslated) {
+                    node.__apexOriginalText = node.nodeValue;
                 }
-                ['placeholder','title'].forEach(attr => {
-                    if (!element.hasAttribute(attr)) return;
-                    const key = 'data-apex-original-' + attr;
-                    if (!element.hasAttribute(key)) element.setAttribute(key, element.getAttribute(attr));
-                    const original = element.getAttribute(key);
-                    element.setAttribute(attr, dictionary[original] || (lang === 'ru' ? SITE_ATTRIBUTE_TRANSLATIONS_RU[original] : null) || original);
+                const original = node.__apexOriginalText;
+                const match = original.match(/^(\\s*)([\\s\\S]*?)(\\s*)$/);
+                const leading = match ? match[1] : '';
+                const core = match ? match[2] : original;
+                const trailing = match ? match[3] : '';
+                const translated = dictionary[core] || (lang === 'ru' ? SITE_ATTRIBUTE_TRANSLATIONS_RU[core] : null) || core;
+                node.__apexLastTranslated = leading + translated + trailing;
+                if (node.nodeValue !== node.__apexLastTranslated) node.nodeValue = node.__apexLastTranslated;
+            };
+            const translateSubtree = root => {
+                if (!root) return;
+                const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+                    acceptNode: node => {
+                        const parent = node.parentElement;
+                        return parent && !['SCRIPT','STYLE','NOSCRIPT'].includes(parent.tagName)
+                            ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+                    }
                 });
-            });
+                let node;
+                while ((node = walker.nextNode())) translateTextNode(node);
+                const elements = root.querySelectorAll ? [root, ...root.querySelectorAll('*')] : [];
+                elements.forEach(element => {
+                    ['placeholder','title','aria-label','alt'].forEach(attr => {
+                        if (!element.hasAttribute || !element.hasAttribute(attr)) return;
+                        const key = 'data-apex-original-' + attr;
+                        if (!element.hasAttribute(key)) element.setAttribute(key, element.getAttribute(attr));
+                        const original = element.getAttribute(key);
+                        const translated = dictionary[original] || (lang === 'ru' ? SITE_ATTRIBUTE_TRANSLATIONS_RU[original] : null) || original;
+                        if (element.getAttribute(attr) !== translated) element.setAttribute(attr, translated);
+                    });
+                    if (element.matches && element.matches('button,input[type="button"],input[type="submit"]')) {
+                        const key = 'data-apex-original-value';
+                        if (!element.hasAttribute(key)) element.setAttribute(key, element.value || '');
+                        const original = element.getAttribute(key);
+                        const translated = dictionary[original] || (lang === 'ru' ? SITE_ATTRIBUTE_TRANSLATIONS_RU[original] : null) || original;
+                        if (element.value !== translated) element.value = translated;
+                    }
+                });
+            };
+            translateSubtree(document.body);
+            if (!window.__apexLanguageObserver) {
+                window.__apexLanguageObserver = new MutationObserver(records => {
+                    records.forEach(record => {
+                        if (record.type === 'characterData') {
+                            translateTextNode(record.target);
+                        } else {
+                            record.addedNodes.forEach(node => {
+                                if (node.nodeType === Node.ELEMENT_NODE) translateSubtree(node);
+                                else if (node.nodeType === Node.TEXT_NODE) translateTextNode(node);
+                            });
+                        }
+                    });
+                });
+                window.__apexLanguageObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+            }
             document.querySelectorAll('.language-choice').forEach(button => {
                 const active = button.dataset.siteLanguage === lang;
                 button.style.background = active ? 'var(--accent)' : 'rgba(255,255,255,.08)';
