@@ -249,7 +249,7 @@ def send_kyc_telegram_notification(email, user_data):
     try:
         response = requests.post(
             f"https://api.telegram.org/bot{SUPPORT_BOT_TOKEN}/sendMessage",
-            json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": text, "parse_mode": "Markdown",
+            json={"chat_id": SUPPORT_ADMIN_CHAT_ID, "text": text,
                   "reply_markup": {"inline_keyboard": [[
                       {"text": "Подтвердить", "url": approve_url},
                       {"text": "Отклонить", "url": reject_url}
