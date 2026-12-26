@@ -763,7 +763,7 @@ input:focus, select:focus, textarea:focus {
                     <div class="dash-card-value green" id="userBalance">$0.00</div>
                 </div>
                 <div class="dash-card">
-                    <div class="dash-card-title">Total Invested</div>
+                    <div class="dash-card-title">Total Deposited</div>
                     <div class="dash-card-value" id="userTotalInvested">$0.00</div>
                 </div>
                 <div class="dash-card">
@@ -796,7 +796,7 @@ input:focus, select:focus, textarea:focus {
                         <option value="all">All types</option><option value="DEPOSIT">Deposits</option><option value="WITHDRAWAL">Withdrawals</option>
                     </select>
                     <select id="portfolioStatusFilter" onchange="renderPortfolioTransactions()" aria-label="Filter by status" style="min-width:0;padding:11px;border-radius:8px;background:#111827;color:#fff;border:1px solid rgba(212,175,55,.25);">
-                        <option value="all">All statuses</option><option value="Pending">Pending</option><option value="Confirmed">Confirmed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option><option value="Processing">Processing</option>
+                        <option value="all">All statuses</option><option value="Pending">Pending</option><option value="Confirmed">Confirmed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option><option value="Processing">Processing</option><option value="Awaiting confirmation">Awaiting confirmation</option><option value="Cancelled">Cancelled</option>
                     </select>
                     <input id="portfolioSearch" type="search" oninput="renderPortfolioTransactions()" placeholder="Search transactions" aria-label="Search transactions" style="min-width:0;padding:11px;border-radius:8px;background:#111827;color:#fff;border:1px solid rgba(212,175,55,.25);">
                 </div>
@@ -2872,7 +2872,7 @@ input:focus, select:focus, textarea:focus {
             "Account Status:":"Статус аккаунта:","Active Investor":"Активный инвестор",
             "KYC Status:":"Статус KYC:","Not Verified":"Не подтверждён","Verification":"Верификация",
             "Profile":"Профиль","+ Top Up":"+ Пополнить","Available Balance":"Доступный баланс",
-            "Total Invested":"Всего инвестировано","Total Profit Earned":"Полученная прибыль",
+            "Total Deposited":"Всего зачислено","Total Profit Earned":"Полученная прибыль",
             "Confirmed Deposits":"Подтверждённые депозиты","Download CSV":"Скачать CSV",
             "All types":"Все типы","Deposits":"Пополнения","Withdrawals":"Выводы",
             "All statuses":"Все статусы","Pending":"Ожидает","Confirmed":"Подтверждено",
