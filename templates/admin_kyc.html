@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Apex Invest — проверка KYC</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d111b;color:#eef2ff;font:14px Segoe UI,Arial,sans-serif}
+header{padding:22px 5%;background:#151c2a;border-bottom:1px solid #293449;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:21px;margin:0}main{max-width:1100px;margin:28px auto;padding:0 18px}.muted{color:#9aa8bd}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px}.panel{background:#151c2a;border:1px solid #293449;border-radius:14px;padding:18px;min-width:0}
+#requests{display:flex;flex-direction:column;gap:8px}.request{padding:12px;border:1px solid #303d53;border-radius:9px;background:#101725;color:#eef2ff;text-align:left;cursor:pointer}
+.request.active{border-color:#d6ad58}.field{margin:12px 0;overflow-wrap:anywhere}.field b{display:block;color:#9aa8bd;font-size:11px;text-transform:uppercase;margin-bottom:4px}
+#document{max-width:100%;max-height:520px;display:block;margin-top:12px;border-radius:8px;background:#0d111b}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}button{border:0;border-radius:8px;padding:11px 16px;font-weight:700;cursor:pointer}
+#approve{background:#d6ad58;color:#17120a}#reject{background:#71313b;color:white}button:disabled{opacity:.5;cursor:wait}a{color:#8ec5ff}
+@media(max-width:720px){.layout{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><h1>Apex Invest · KYC Review</h1><div class="muted">Защищённая проверка заявок</div></div><a href="/">Вернуться на сайт</a></header>
+<main><div class="layout"><section class="panel"><h2 style="margin-top:0">Заявки</h2><div id="requests" class="muted">Загрузка…</div></section>
+<section class="panel"><div id="details" class="muted">Выберите заявку слева.</div></section></div></main>
+<script>
+let items=[],selected=null;
+const list=document.getElementById('requests'),details=document.getElementById('details');
+const params=new URLSearchParams(location.search),requestedRef=params.get('ref'),requestedAction=params.get('action');
+async function api(url,options){const r=await fetch(url,options||{});const d=await r.json().catch(()=>({}));if(!r.ok||!d.success)throw new Error(d.message||'Ошибка запроса');return d}
+function addField(parent,label,value){const wrap=document.createElement('div');wrap.className='field';const b=document.createElement('b');b.textContent=label;const v=document.createElement('div');v.textContent=value||'—';wrap.append(b,v);parent.append(wrap)}
+function renderList(){list.replaceChildren();if(!items.length){list.textContent='Нет заявок на проверку.';return}items.forEach(item=>{const b=document.createElement('button');b.className='request'+(selected&&selected.reference===item.reference?' active':'');b.textContent=(item.firstName+' '+item.lastName).trim()+' · '+item.reference;b.onclick=()=>select(item);list.append(b)})}
+function select(item){selected=item;renderList();details.replaceChildren();const title=document.createElement('h2');title.textContent='Заявка '+item.reference;details.append(title);
+addField(details,'Имя и фамилия',(item.firstName+' '+item.lastName).trim());addField(details,'Email',item.email);addField(details,'Телефон',item.phone);addField(details,'Дата рождения',item.dateOfBirth);addField(details,'Исламский халяльный счёт',item.islamicAccount?'Запрошен':'Нет');addField(details,'Тип документа',item.docType);addField(details,'Номер документа',item.docNumber);
+if(item.fileData){if(item.fileData.startsWith('data:image/')){const img=document.createElement('img');img.id='document';img.src=item.fileData;img.alt='Документ пользователя';details.append(img)}else{const a=document.createElement('a');a.href=item.fileData;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Открыть файл документа';details.append(a)}}else{addField(details,'Документ','Файл не приложен')}
+const actions=document.createElement('div');actions.className='actions';const yes=document.createElement('button');yes.id='approve';yes.textContent='Подтвердить';yes.onclick=()=>review('approve');const no=document.createElement('button');no.id='reject';no.textContent='Отклонить';no.onclick=()=>review('reject');actions.append(yes,no);details.append(actions);
+if(requestedRef===item.reference&&requestedAction){const note=document.createElement('p');note.className='muted';note.textContent=requestedAction==='approve'?'Вы перешли из кнопки «Подтвердить». Проверьте документ и подтвердите действие ниже.':'Вы перешли из кнопки «Отклонить». Проверьте документ и подтвердите действие ниже.';details.append(note)}}
+async function review(action){if(!selected)return;const verb=action==='approve'?'подтвердить':'отклонить';if(!confirm('Вы уверены, что хотите '+verb+' KYC для '+selected.email+'?'))return;const buttons=details.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{await api('/api/admin/kyc/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:selected.email})});alert(action==='approve'?'KYC подтверждён.':'KYC отклонён.');selected=null;await load()}catch(e){alert(e.message);buttons.forEach(b=>b.disabled=false)}}
+async function load(){try{const d=await api('/api/admin/kyc/requests');items=d.requests||[];renderList();if(requestedRef){const found=items.find(x=>x.reference===requestedRef);if(found)select(found);else details.textContent='Эта заявка уже обработана или не найдена.'}else if(items.length)select(items[0]);else details.textContent='Нет заявок на проверку.'}catch(e){list.textContent=e.message;details.textContent=e.message}}
+load();
+</script></body></html>
