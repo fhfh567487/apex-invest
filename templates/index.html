@@ -1513,8 +1513,8 @@
                 dateOfBirth: String(userData?.dateOfBirth || '').slice(0, 10),
                 islamicAccount: Boolean(userData?.islamicAccount)
             };
-            // Verified KYC is immutable for ordinary users; only submit new/pending KYC.
-            if (userData?.kyc?.status === 'none' || userData?.kyc?.status === 'pending') {
+            // Verified KYC is immutable for ordinary users; rejected applications may be resubmitted.
+            if (userData?.kyc?.status === 'none' || userData?.kyc?.status === 'pending' || userData?.kyc?.status === 'rejected') {
                 safeUserData.kyc = userData.kyc;
             }
             try {
@@ -1707,6 +1707,8 @@
                 statusBox.innerHTML = '<span style="color: var(--accent);">Your document has been successfully verified and confirmed!</span>';
             } else if (userData.kyc.status === 'pending') {
                 statusBox.innerHTML = '<span style="color: var(--warning);">Documents are under review...</span>';
+            } else if (userData.kyc.status === 'rejected') {
+                statusBox.innerHTML = '<span style="color: var(--danger);">Заявка отклонена. Исправьте данные или документ и отправьте повторно.</span>';
             } else {
                 statusBox.innerHTML = '<span style="color: var(--text-muted);">Upload a document photo for verification.</span>';
             }
@@ -1742,9 +1744,6 @@
             }
 
             let userData = getCleanUserData(localStorage.getItem('user_data_' + email));
-            let randomDelay = Math.floor(Math.random() * (180000 - 60000 + 1)) + 60000;
-            let approveTime = Date.now() + randomDelay;
-
             let saveSubmission = async (fileData) => {
                 userData.firstName = firstName;
                 userData.lastName = lastName;
@@ -1756,7 +1755,6 @@
                     docType: docType,
                     docNumber: docNumber,
                     fileData: fileData || userData.kyc.fileData || '',
-                    approveAt: approveTime
                 };
                 const saveResult = await saveToNeon(email, userData);
                 if (!saveResult.ok) {
