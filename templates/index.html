@@ -8,8 +8,8 @@
         :root {
             --bg-color: #0b0f19;
             --card-bg: #131b2e;
-            --accent: #00ff88;
-            --accent-glow: rgba(0, 255, 136, 0.2);
+            --accent: #d4af37;
+            --accent-glow: rgba(212, 175, 55, 0.2);
             --text-main: #ffffff;
             --text-muted: #94a3b8;
             --danger: #ff4d4d;
@@ -29,12 +29,12 @@
         .auth-btn.login { background: transparent; border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; }
         .auth-btn.login:hover { background: rgba(255, 255, 255, 0.05); }
         .auth-btn.register { background: var(--accent); border: 1px solid var(--accent); color: #000; box-shadow: 0 0 15px var(--accent-glow); }
-        .auth-btn.register:hover { transform: translateY(-2px); box-shadow: 0 0 20px rgba(0, 255, 136, 0.4); }
+        .auth-btn.register:hover { transform: translateY(-2px); box-shadow: 0 0 20px rgba(212, 175, 55, 0.4); }
 
         .user-profile { display: none; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); padding: 4px 10px; border-radius: 20px; flex-wrap: wrap; }
         .profile-avatar { width: 24px; height: 24px; background: var(--accent); color: #000; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 11px; }
         .profile-name { font-size: 12px; color: #fff; font-weight: 600; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .dashboard-nav-btn { background: rgba(0, 255, 136, 0.15); color: var(--accent); border: 1px solid var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; text-transform: uppercase; }
+        .dashboard-nav-btn { background: rgba(212, 175, 55, 0.15); color: var(--accent); border: 1px solid var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; text-transform: uppercase; }
         .logout-btn { background: transparent; border: none; color: var(--danger); font-size: 11px; cursor: pointer; text-transform: uppercase; font-weight: 700; }
         .admin-nav-btn { background: var(--warning); color: #000; border: none; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; text-transform: uppercase; display: none; }
 
@@ -44,7 +44,7 @@
             isolation: isolate;
             text-align: center;
             padding: 60px 15px 40px;
-            background: radial-gradient(circle at center top, rgba(0,255,136,0.08) 0%, transparent 70%);
+            background: radial-gradient(circle at center top, rgba(212,175,55,0.08) 0%, transparent 70%);
         }
         .hero::before {
             content: '';
@@ -57,19 +57,19 @@
             transform: translateX(-50%);
             pointer-events: none;
             background:
-                radial-gradient(ellipse 52% 74% at 50% 0%, rgba(0,255,136,.15) 0%, rgba(0,166,124,.08) 36%, transparent 72%),
+                radial-gradient(ellipse 52% 74% at 50% 0%, rgba(212,175,55,.15) 0%, rgba(145,110,30,.08) 36%, transparent 72%),
                 linear-gradient(180deg, rgba(11,22,36,.42) 0%, rgba(11,28,41,.25) 48%, rgba(11,24,35,0) 100%);
             border-bottom: 0;
             box-shadow: inset 0 -90px 100px rgba(7,10,21,.34);
         }
         .hero h1 { font-size: clamp(28px, 6vw, 48px); margin-bottom: 15px; font-weight: 800; background: linear-gradient(to right, #ffffff, #a0aec0); -webkit-background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.2; }
-        .hero h1 span { background: linear-gradient(45deg, var(--accent), #00cc6a); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 20px rgba(0, 255, 136, 0.2); }
+        .hero h1 span { background: linear-gradient(45deg, var(--accent), #f5d76e); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 20px rgba(212, 175, 55, 0.2); }
         .hero p { color: var(--text-muted); font-size: clamp(14px, 3.5vw, 18px); max-width: 700px; margin: 0 auto; }
         .stats-section { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; max-width: 1200px; margin: 0 auto 50px; padding: 0 15px; }
         .stat-card { background: rgba(19, 27, 46, 0.6); backdrop-filter: blur(5px); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 20px 10px; text-align: center; transition: transform 0.3s ease; }
-        .stat-card:hover { transform: translateY(-5px); border-color: rgba(0, 255, 136, 0.2); }
+        .stat-card:hover { transform: translateY(-5px); border-color: rgba(212, 175, 55, 0.2); }
         .stat-value { font-size: clamp(20px, 5vw, 32px); font-weight: 800; color: #fff; margin-bottom: 4px; }
-        .stat-value.glow { color: var(--accent); text-shadow: 0 0 15px rgba(0, 255, 136, 0.3); }
+        .stat-value.glow { color: var(--accent); text-shadow: 0 0 15px rgba(212, 175, 55, 0.3); }
         .stat-label { color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
 
         /* VISION SECTION */
@@ -82,14 +82,14 @@
         .vision-card { background: rgba(19, 27, 46, .76); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; overflow: hidden; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); position: relative; backdrop-filter: blur(10px); }
         .vision-card::after { content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; border-radius: 16px; border: 2px solid transparent; transition: all 0.4s; pointer-events: none; }
         .vision-card:hover { transform: translateY(-10px); box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6); }
-        .vision-card:hover::after { border-color: rgba(0, 255, 136, 0.4); box-shadow: inset 0 0 20px rgba(0, 255, 136, 0.1); }
+        .vision-card:hover::after { border-color: rgba(212, 175, 55, 0.4); box-shadow: inset 0 0 20px rgba(212, 175, 55, 0.1); }
         .vision-img-box { width: 100%; height: 220px; overflow: hidden; position: relative; }
         .vision-img-box::before { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 50%; background: linear-gradient(to top, var(--card-bg), transparent); z-index: 1; }
         .vision-img-box img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s ease; }
         .vision-card:hover .vision-img-box img { transform: scale(1.1); }
         .vision-card h3 { padding: 20px 25px 10px; font-size: 22px; color: #fff; position: relative; z-index: 2; }
         .vision-card p { padding: 0 25px 25px; color: var(--text-muted); font-size: 14px; line-height: 1.7; }
-        .vision-footer { text-align: center; margin-top: 40px; background: rgba(0, 255, 136, 0.03); border: 1px solid rgba(0, 255, 136, 0.1); border-radius: 12px; padding: 25px; }
+        .vision-footer { text-align: center; margin-top: 40px; background: rgba(212, 175, 55, 0.03); border: 1px solid rgba(212, 175, 55, 0.1); border-radius: 12px; padding: 25px; }
         .vision-footer p { font-size: 15px; color: #e2e8f0; font-weight: 500; }
 
         /* TABLES & PLANS */
@@ -102,8 +102,8 @@
         .history-table tr:not(:last-child) td { border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
         .history-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
         @keyframes transactionRowEnter {
-            0% { opacity: 0; transform: translateY(-28px); background: rgba(0, 255, 136, 0.28); }
-            55% { opacity: 1; transform: translateY(5px); background: rgba(0, 255, 136, 0.14); }
+            0% { opacity: 0; transform: translateY(-28px); background: rgba(212, 175, 55, 0.28); }
+            55% { opacity: 1; transform: translateY(5px); background: rgba(212, 175, 55, 0.14); }
             100% { opacity: 1; transform: translateY(0); background: transparent; }
         }
         .history-table tbody tr.transaction-row-enter td {
@@ -113,27 +113,27 @@
         @media (prefers-reduced-motion: reduce) {
             .history-table tbody tr.transaction-row-enter td { animation: none; }
         }
-        .badge-deposit { color: var(--accent); background: rgba(0, 255, 136, 0.1); padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }
+        .badge-deposit { color: var(--accent); background: rgba(212, 175, 55, 0.1); padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }
         .badge-payout { color: #38bdf8; background: rgba(56, 189, 248, 0.1); padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }
         
         .container { max-width: 1200px; margin: 0 auto; padding: 0 15px 40px; }
         .plans-grid { display: grid; grid-template-columns: 1fr; gap: 20px; margin-bottom: 30px; }
         .plan-card { background: var(--card-bg); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 30px 20px; text-align: center; position: relative; transition: all 0.3s ease; }
         .plan-card:hover { transform: translateY(-5px); border-color: rgba(255, 255, 255, 0.15); }
-        .plan-card.featured { border-color: var(--accent); box-shadow: 0 10px 30px rgba(0, 255, 136, 0.1); transform: scale(1.02); }
-        .plan-card.featured:hover { transform: scale(1.02) translateY(-5px); box-shadow: 0 15px 40px rgba(0, 255, 136, 0.2); }
+        .plan-card.featured { border-color: var(--accent); box-shadow: 0 10px 30px rgba(212, 175, 55, 0.1); transform: scale(1.02); }
+        .plan-card.featured:hover { transform: scale(1.02) translateY(-5px); box-shadow: 0 15px 40px rgba(212, 175, 55, 0.2); }
         .plan-card.featured::before { content: 'Best Value'; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #000; font-size: 11px; font-weight: 800; padding: 5px 15px; border-radius: 20px; text-transform: uppercase; letter-spacing: 1px; box-shadow: 0 0 15px var(--accent-glow); }
         .plan-title { font-size: 24px; margin-bottom: 10px; font-weight: 700; }
-        .plan-range { font-size: 26px; font-weight: 800; color: var(--accent); margin-bottom: 20px; text-shadow: 0 0 10px rgba(0, 255, 136, 0.2); }
+        .plan-range { font-size: 26px; font-weight: 800; color: var(--accent); margin-bottom: 20px; text-shadow: 0 0 10px rgba(212, 175, 55, 0.2); }
         .plan-features { list-style: none; margin-bottom: 25px; text-align: left; }
         .plan-features li { padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); color: var(--text-muted); font-size: 14px; display: flex; justify-content: space-between; }
         .plan-features li span { color: #fff; font-weight: 600; }
         .btn { display: inline-block; width: 100%; padding: 14px; background: var(--accent); color: #000; border: none; border-radius: 10px; font-size: 14px; font-weight: 800; cursor: pointer; text-transform: uppercase; letter-spacing: 1px; transition: all 0.3s ease; -webkit-tap-highlight-color: transparent; }
-        .btn:hover { box-shadow: 0 0 20px rgba(0, 255, 136, 0.4); transform: translateY(-2px); }
+        .btn:hover { box-shadow: 0 0 20px rgba(212, 175, 55, 0.4); transform: translateY(-2px); }
 
         /* DASHBOARD */
         .user-dashboard { display: none; max-width: 1200px; margin: 20px auto 40px; padding: 0 15px; }
-        .dashboard-header { background: var(--card-bg); border: 1px solid rgba(0, 255, 136, 0.3); border-radius: 16px; padding: 25px 20px; margin-bottom: 25px; display: flex; flex-direction: column; gap: 15px; position: relative; overflow: hidden; }
+        .dashboard-header { background: var(--card-bg); border: 1px solid rgba(212, 175, 55, 0.3); border-radius: 16px; padding: 25px 20px; margin-bottom: 25px; display: flex; flex-direction: column; gap: 15px; position: relative; overflow: hidden; }
         .dashboard-header::before { content: ''; position: absolute; top: 0; left: 0; width: 5px; height: 100%; background: var(--accent); box-shadow: 0 0 15px var(--accent); }
         .dashboard-user-info h2 { font-size: 20px; color: #fff; margin-bottom: 5px; word-break: break-all; }
         .dashboard-user-info p { color: var(--text-muted); font-size: 14px; }
@@ -141,11 +141,11 @@
         .dash-card { background: var(--card-bg); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 14px; padding: 20px; }
         .dash-card-title { font-size: 12px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px; font-weight: 600; letter-spacing: 0.5px; }
         .dash-card-value { font-size: 24px; font-weight: 800; color: #fff; }
-        .dash-card-value.green { color: var(--accent); text-shadow: 0 0 10px rgba(0, 255, 136, 0.2); }
+        .dash-card-value.green { color: var(--accent); text-shadow: 0 0 10px rgba(212, 175, 55, 0.2); }
         .dashboard-actions { display: flex; flex-direction: column; gap: 15px; margin-bottom: 30px; }
         .dash-action-btn { width: 100%; padding: 14px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; border: none; text-transform: uppercase; letter-spacing: 1px; transition: all 0.3s; }
-        .dash-action-btn.deposit { background: var(--accent); color: #000; box-shadow: 0 5px 15px rgba(0,255,136,0.2); }
-        .dash-action-btn.deposit:hover { box-shadow: 0 8px 25px rgba(0,255,136,0.4); transform: translateY(-2px); }
+        .dash-action-btn.deposit { background: var(--accent); color: #000; box-shadow: 0 5px 15px rgba(212,175,55,0.2); }
+        .dash-action-btn.deposit:hover { box-shadow: 0 8px 25px rgba(212,175,55,0.4); transform: translateY(-2px); }
         .dash-action-btn.withdraw { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.2); }
         .dash-action-btn.withdraw:hover { background: rgba(255,255,255,0.05); border-color: #fff; }
 
@@ -165,7 +165,7 @@
         
         .payment-methods { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
         .pay-btn { padding: 12px; background: rgba(0,0,0,0.2); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
-        .pay-btn:hover { border-color: var(--accent); background: rgba(0,255,136,0.05); }
+        .pay-btn:hover { border-color: var(--accent); background: rgba(212,175,55,0.05); }
         
         .checkout-box { display: none; text-align: left; }
         .invoice-details { background: rgba(0,0,0,0.2); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 15px; margin-bottom: 15px; font-size: 13px; }
@@ -174,10 +174,10 @@
         .invoice-details span.hl { color: var(--accent); }
         
         .qr-placeholder { width: 120px; height: 120px; background: #fff; margin: 0 auto 15px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-weight: bold; color: #000; font-size: 12px; text-align: center; padding: 10px; }
-        .wallet-address { background: rgba(0,0,0,0.3); padding: 12px; border-radius: 8px; font-family: monospace; font-size: 12px; color: var(--accent); word-break: break-all; margin-bottom: 20px; border: 1px dashed rgba(0, 255, 136, 0.4); text-align: center; }
+        .wallet-address { background: rgba(0,0,0,0.3); padding: 12px; border-radius: 8px; font-family: monospace; font-size: 12px; color: var(--accent); word-break: break-all; margin-bottom: 20px; border: 1px dashed rgba(212, 175, 55, 0.4); text-align: center; }
         
         .success-screen { display: none; text-align: center; }
-        .success-icon { font-size: 50px; color: var(--accent); margin-bottom: 10px; text-shadow: 0 0 20px rgba(0,255,136,0.4); }
+        .success-icon { font-size: 50px; color: var(--accent); margin-bottom: 10px; text-shadow: 0 0 20px rgba(212,175,55,0.4); }
         
         .close-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; text-transform: uppercase; font-weight: 700; padding: 10px; width: 100%; transition: color 0.2s; margin-top: 10px; }
         .close-btn:hover { color: #fff; }
@@ -200,14 +200,14 @@
             justify-content: center;
             font-size: 26px;
             cursor: pointer;
-            box-shadow: 0 4px 20px rgba(0, 255, 136, 0.3);
+            box-shadow: 0 4px 20px rgba(212, 175, 55, 0.3);
             z-index: 9999;
             transition: transform 0.2s, box-shadow 0.2s;
         }
 
         #chat-button:hover {
             transform: scale(1.08);
-            box-shadow: 0 0 25px rgba(0, 255, 136, 0.5);
+            box-shadow: 0 0 25px rgba(212, 175, 55, 0.5);
         }
 
         #chat-window {
@@ -217,7 +217,7 @@
             width: 360px;
             height: 520px;
             background: var(--card-bg);
-            border: 1px solid rgba(0, 255, 136, 0.3);
+            border: 1px solid rgba(212, 175, 55, 0.3);
             border-radius: 16px;
             box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7);
             z-index: 9999;
@@ -227,7 +227,7 @@
         }
 
         .chat-header {
-            background: rgba(0, 255, 136, 0.15);
+            background: rgba(212, 175, 55, 0.15);
             padding: 12px 16px;
             display: flex;
             justify-content: space-between;
@@ -693,7 +693,7 @@ header {
 }
 .history-table tr:not(:last-child) td { border-bottom-color:rgba(255,255,255,.055); }
 .history-table tbody tr:hover td { background:rgba(216,181,107,.045); }
-/* Keep positive/deposit states green; gold is the brand accent, not a success signal. */
+/* Gold is used consistently for brand and positive-state accents. */
 .badge-deposit { color:#63d5a4; background:rgba(87,201,154,.11); }
 .badge-payout { color:#9bc8ee; background:rgba(110,174,225,.11); }
 input, select, textarea {
@@ -870,7 +870,7 @@ input:focus, select:focus, textarea:focus {
 
         <div id="profileView" style="display: none; max-width: 600px; margin: 0 auto;">
             <div class="dash-card" style="padding: 30px;">
-                <div style="margin-bottom:25px; padding:16px; border:1px solid rgba(0,255,136,.2); border-radius:12px; background:rgba(0,255,136,.04);">
+                <div style="margin-bottom:25px; padding:16px; border:1px solid rgba(212,175,55,.2); border-radius:12px; background:rgba(212,175,55,.04);">
                     <label style="display:block; color:var(--text-muted); font-size:12px; font-weight:700; text-transform:uppercase; margin-bottom:10px;">Interface Language</label>
                     <div style="display:flex; gap:10px;">
                         <button type="button" class="dash-action-btn language-choice" data-site-language="en" onclick="setSiteLanguage('en')" style="flex:1; padding:10px; background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.15);">English</button>
@@ -1125,7 +1125,7 @@ input:focus, select:focus, textarea:focus {
                     <div class="auth-actions-row">
                         <button class="btn" id="verifyEmailBtn" onclick="submitEmailCode()">Подтвердить</button>
                         <button class="btn" id="resendCodeBtn" onclick="resendEmailCode()"
-                                style="background: transparent; color: var(--accent); border: 1px solid rgba(0,255,136,.4);">
+                                style="background: transparent; color: var(--accent); border: 1px solid rgba(212,175,55,.4);">
                             Отправить код снова
                         </button>
                         <div class="auth-error-badge" id="verifyErrorBadge">Data Error</div>
